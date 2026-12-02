@@ -1,7 +1,7 @@
 'use strict';
 /* DynamCore – user interface. Data: exercises.js, engine.js, i18n.js. Everything is stored on this phone only. */
 
-const VERSION = '2.3.0';
+const VERSION = '2.3.1';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -163,8 +163,13 @@ function field(D, name) {
       <span class="lbl sub">${t('wz_group_focus')}</span><div class="chips">${OPT.focus.map(v => chip('fchip', `data-f="group.focus" data-v="${v}"`, D.group.focus.includes(v), t('focus_' + v))).join('')}</div>` : ''}</div>`;
     case 'hardBike': return `<div class="fld"><span class="lbl">${t('wz_hardbike')} <small>(${t('optional')})</small></span>${multi([0, 1, 2, 3, 4, 5, 6], D.hardBike, v => dayName(v))}<small class="muted">${t('wz_hardbike_note')}</small></div>`;
     case 'dur': return `<div class="fld"><span class="lbl">${t('wz_dur')}</span>${single([15, 20, 30, 45], D.dur, v => `${v} ${t('min')}`)}</div>`;
-    case 'start': return P && D !== UI.wz?.d && startLocked() ? `<div class="fld"><span class="lbl">${t('wz_start')}</span><b>${DN.fmtY(DN.parse(P.start))}</b><small class="muted">${t('start_locked')}</small></div>`
-      : `<label class="fld"><span class="lbl">${t('wz_start')}</span><input type="date" id="f-start" data-field="start" value="${D.start}"></label>`;
+    case 'start': {
+      if (P && D !== UI.wz?.d && startLocked()) return `<div class="fld"><span class="lbl">${t('wz_start')}</span><b>${DN.fmtY(DN.parse(P.start))}</b><small class="muted">${t('start_locked')}</small></div>`;
+      // v2.3.1: a date that is not a Monday: say which Monday week 1 starts on (and that earlier days don't count)
+      let hint = '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(D.start || '')) { const sd = DN.parse(D.start), mon = DN.monday(sd); if (sd !== mon) hint = `<small class="muted">${t(mon < today() ? 'start_hint_past' : 'start_hint', { d: DN.fmtY(mon) })}</small>`; }
+      return `<label class="fld"><span class="lbl">${t('wz_start')}</span><input type="date" id="f-start" data-field="start" value="${D.start}"></label>${hint}`;
+    }
     case 'rk': return `<div class="fld"><span class="lbl">${t('wz_rk')}</span>${single([3, 4, 5, 0], D.rk, v => v ? t('wz_rk_every', { n: v }) : t('wz_rk_none'))}</div>`;
     case 'races': return `<div class="fld"><span class="lbl">${t('wz_races')} <small>(${t('optional')})</small></span>
       <div class="races">${D.races.map((r, i) => `<div class="race"><b>${DN.fmtY(DN.parse(r.d))}</b><span>${esc(r.n)}</span><button class="iconbtn sm" data-act="rmrace" data-i="${i}" aria-label="x">${IC.x}</button></div>`).join('')}</div>
@@ -228,7 +233,7 @@ function summaryCard(d) {
     [t('wz_per_week'), d.perWeek + (d.group.on ? ` (${t('type_GROUP')} ${dayName(d.group.day)})` : '')],
     [t('wz_days'), d.days.map(x => dayName(x)).join(', ')],
     [t('wz_dur'), `${d.dur} ${t('min')}`],
-    [t('wz_start'), DN.fmtY(DN.parse(d.start))],
+    [t('wz_start'), DN.fmtY(DN.monday(DN.parse(d.start)))],   // v2.3.1: the Monday week 1 really starts on
     [t('wz_rk'), d.rk ? t('wz_rk_every', { n: d.rk }) : t('wz_rk_none')],
     [t('equipment'), d.eq.length ? d.eq.map(e => t('eq_' + e)).join(', ') : '–'],
     [t('wz_complaints'), d.complaints.length ? d.complaints.map(c => t('cmp_' + c)).join(', ') : '–'],
@@ -562,7 +567,6 @@ function vSettings() {
     + sec(t('s_app'), `<label class="check"><input type="checkbox" id="f-voice" data-field="voice" ${D.voice !== false ? 'checked' : ''}><span>${t('voice')}</span></label>
         ${voiceSelect(D)}
         <label class="check"><input type="checkbox" id="f-travel" data-field="travelAlways" ${D.travelAlways ? 'checked' : ''}><span>${t('travel_always')}</span></label>`)
-    + `<div class="stick"><button class="btn wide primary" data-act="savesettings">${t('save')}</button><span class="msg" id="smsg"></span></div>`
     + sec(t('pause'), P.paused ? `<button class="btn" data-act="resume">${t('resume')}</button>` : `<button class="btn quiet" data-act="pause">${t('pause')}</button>`)
     + sec(t('intervals_hdr'), `<p class="small muted">${t('icu_lead')}</p>
         <label class="fld"><span class="lbl">${t('icu_key')}</span><input id="f-icukey" type="password" autocomplete="off" data-field="icuKey" value="${esc(D.icuKey || '')}"></label>
@@ -578,7 +582,35 @@ function vSettings() {
         <textarea id="restore" placeholder="${t('restore_ph')}"></textarea><div class="row"><button class="btn quiet" data-act="restore">${t('restore')}</button><label class="btn quiet filebtn">${t('bk_from_file')}<input type="file" id="restorefile" accept=".json,application/json,text/plain" hidden></label></div>
         ${store.get('prevProfile', null) ? `<button class="btn quiet" data-act="restoreprev">${t('rs_prev', { d: DN.fmtY(store.get('prevAt', today())) })}</button>` : ''}`)
     + sec(t('reset'), `<button class="btn danger" data-act="reset">${UI.resetArmed ? t('reset_confirm') : t('reset')}</button>`)
-    + sec(t('about'), `<picture class="logo-mid"><source srcset="icons/logo-light.png" media="(prefers-color-scheme: dark)"><img src="icons/logo-dark.png" alt="DynamVic Cycling coach"></picture><p class="small">${t('disclaimer')}</p><p class="small muted">DynamCore · ${t('version')} ${VERSION}</p>${accInfoCard()}`);
+    + sec(t('about'), `<picture class="logo-mid"><source srcset="icons/logo-light.png" media="(prefers-color-scheme: dark)"><img src="icons/logo-dark.png" alt="DynamVic Cycling coach"></picture><p class="small">${t('disclaimer')}</p><p class="small muted">DynamCore · ${t('version')} ${VERSION}</p>${accInfoCard()}`)
+    // v2.3.1: one save bar, sticky above the tab bar, shown only while something is changed (also the Intervals.icu fields below)
+    + `<div class="stickbar savebar" id="savebar" ${settingsDirty() ? '' : 'hidden'}><span>${t('set_unsaved')}</span><button class="btn primary" data-act="savesettings">${t('save')}</button></div>`;
+}
+/* v2.3.1: does the settings draft differ from what is saved? (empty text and "not set" count as the same) */
+function settingsDirty() {
+  if (!P || !UI.settingsD) return false;
+  const norm = o => JSON.stringify(o, (k, v) => v === '' || v == null ? undefined : v);
+  return norm(UI.settingsD) !== norm(P);
+}
+function updSaveBar() { const b = $('#savebar'); if (b) b.hidden = !settingsDirty(); }
+function saveSettings() {
+  freezeNow();
+  const D2 = UI.settingsD; if (startLocked()) D2.start = P.start; D2.start = DN.iso(DN.monday(DN.parse(D2.start)));
+  if (+D2.level !== +P.level) D2.adj = {};
+  P = clone(D2); saveAll(); document.documentElement.lang = lang(); UI.viewWeek = null;
+}
+/* v2.3.1: leaving Settings (tab bar or back arrow) with unsaved changes asks "Wijzigingen bewaren?" */
+document.addEventListener('click', ev => {
+  if (location.hash !== '#settings' || $('#sheet').open || !settingsDirty()) return;
+  const a = ev.target.closest('nav.tabs a[href^="#"], [data-act="back"]'); if (!a) return;
+  ev.preventDefault(); ev.stopPropagation();
+  UI.leaveTo = a.matches('[data-act="back"]') ? null : a.getAttribute('href');
+  sheet(`<h3>${t('set_leave_q')}</h3><p class="small muted">${t('set_leave_lead')}</p>
+    <div class="sheetact"><div class="row"><button class="btn primary" data-act="leavesave">${t('save')}</button><button class="btn quiet" data-act="leavediscard">${t('set_leave_no')}</button></div></div>`);
+}, true);
+function leaveSettings() {
+  const to = UI.leaveTo; UI.leaveTo = null;
+  if (to) location.hash = to; else if (history.length > 1) history.back(); else location.hash = '#week';
 }
 
 /* ---------- install card ---------- */
@@ -604,7 +636,10 @@ function route() {
   document.querySelectorAll('nav.tabs [data-l]').forEach(s => { s.textContent = t(s.dataset.l); });
 }
 function rerender() { const y = scrollY; route(); scrollTo(0, y); }
-addEventListener('hashchange', () => { UI.resetArmed = false; if (location.hash !== '#settings') UI.settingsD = null; UI.planD = null; route(); scrollTo(0, 0); });
+addEventListener('hashchange', () => {
+  // v2.3.1: leaving the Plan tab with a race date filled in but not added: add it (the page below is still the Plan tab)
+  if (P && $('#race-d') && addRace(P)) toast(t('race_added'));
+  UI.resetArmed = false; if (location.hash !== '#settings') UI.settingsD = null; UI.planD = null; route(); scrollTo(0, 0); });
 
 /* ---------- sheet ---------- */
 function sheet(html) {
@@ -613,7 +648,13 @@ function sheet(html) {
   if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
 }
 const closeSheet = () => { const d = $('#sheet'); if (d.open) d.close(); };
-$('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) closeSheet(); });
+/* v2.3.1: a close by the athlete (✕, backdrop, Esc) goes through userCloseSheet: the sheet of a finished guided session
+   that is not saved yet asks first (done.js doneGuard) instead of throwing the session away */
+function userCloseSheet() { if (typeof doneGuard === 'function' && doneGuard()) return; closeSheet(); }
+$('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) userCloseSheet(); });
+$('#sheet').addEventListener('cancel', e => { e.preventDefault(); userCloseSheet(); });
+/* v2.3.1: the "stop the session?" sheet: closing it in any way other than a stop choice means "keep training" */
+$('#sheet').addEventListener('close', () => { const a = UI.gAsk; if (!a) return; UI.gAsk = null; if (!a.wasPaused && !$('#guided').hidden && !G.done) { gResume(); render(); } });
 
 /* ---------- copy ---------- */
 async function copyText(text, msgEl, preEl) {
@@ -750,14 +791,18 @@ function upNext(id) {
     <div class="upt"><div class="exn">${esc(exName(id))}</div>${eqIcons(eq, true)}<div class="cue">${esc(e.cue[lang()][0])}</div></div></div></div>`;
 }
 function prevWork() { let j = G.i - 1; if (G.steps[G.i] && G.steps[G.i].kind !== 'work') { while (j >= 0 && G.steps[j].kind !== 'work') j--; } else { while (j >= 0 && G.steps[j].kind !== 'work') j--; } return j; }
-function finishGuided() {
-  G.done = true; clearInterval(G.iv); beep(1320, 0.7); buzz([300, 100, 300]); speak(t('g_finished'));
+/* early (v2.3.1): "Stoppen en bewaren als gedaan" – same sheet with the minutes done so far, no end beeps */
+function finishGuided(early) {
+  G.done = true; clearInterval(G.iv); if (!early) { beep(1320, 0.7); buzz([300, 100, 300]); speak(t('g_finished')); }
   if (G.paused && G.ps) G.pms += Date.now() - G.ps;
   const min = Math.max(1, Math.round((Date.now() - G.t0 - G.pms) / 60000)), r = G.r;
   stopGuided(); rerender();
   // session finished: date, RPE 1–10, actual duration and remark in one sheet (edits an existing log of this slot)
-  openDone({ w: r.routine ? curWeek() : r.plan.w, key: r.routine ? 'R-' + r.routine : r.slot.key, type: r.ses.type, est: r.ses.est, guidedMin: min, routine: r.routine, isNew: !!r.routine, finished: true });
+  openDone({ w: r.routine ? curWeek() : r.plan.w, key: r.routine ? 'R-' + r.routine : r.slot.key, type: r.ses.type, est: r.ses.est, guidedMin: min, routine: r.routine, isNew: !!r.routine, finished: true, early: !!early });
 }
+/* v2.3.1: pause / resume of the guided timer (used by the Pauze button and by the Stop question) */
+function gPause() { if (G.paused) return; G.paused = true; G.ps = Date.now(); const s = G.steps[G.i]; G.left = s.dur ? Math.max(0, G.end - Date.now()) : Date.now() - G.start; try { speechSynthesis.cancel(); } catch (e) { } }
+function gResume() { if (!G.paused) return; G.paused = false; if (G.ps) G.pms += Date.now() - G.ps; G.ps = 0; const s = G.steps[G.i]; if (s.dur) G.end = Date.now() + G.left; else G.start = Date.now() - G.left; }
 
 /* ---------- calendar ---------- */
 function exportIcs(n) {
@@ -843,10 +888,10 @@ async function icuSyncSlot(w, key) {
     toast(t('mv_icu_ok', { d: `${dayName(s.day, true)} ${DN.fmt(dn)}` }));
   } catch (e) { toast(icuError(e), true); }
 }
-function toast(msg, bad) {
+function toast(msg, bad, ms) {   // ms (v2.3.1): optional display time for longer messages
   let el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
   el.className = 'toast' + (bad ? ' bad' : ''); el.textContent = msg; el.hidden = false;
-  clearTimeout(toast.tm); toast.tm = setTimeout(() => { el.hidden = true; }, bad ? 7000 : 3500);
+  clearTimeout(toast.tm); toast.tm = setTimeout(() => { el.hidden = true; }, ms || (bad ? 7000 : 3500));
 }
 async function icuSend(weeks, quiet) {
   const m = quiet ? null : $('#icumsg'); if (m) { m.className = 'msg'; m.textContent = '…'; }
@@ -881,6 +926,25 @@ function voiceSelect(D) {
 
 /* ---------- events ---------- */
 function weekOv(w) { return S.weekOv[w] || (S.weekOv[w] = {}); }
+/* v2.3.1: starting mid-week – week 1 starts on its Monday, so the sessions on days before the first day in the app
+   are set to "Overgeslagen" (existing skip): they don't count as missed, in "a van b", the streak or the share card.
+   Runs once, at "Start mijn plan". Returns the day names that were skipped. */
+function preStartSkips() {
+  const td = today(); if (planWeekOf(P, td) !== 1) return [];
+  const pl = weekPlan(P, S, 1), past = pl.slots.filter(s => pl.monday + s.day < td && !s.skipped);
+  if (!past.length) return [];
+  const o = weekOv(1); o.skips = o.skips || {}; past.forEach(s => { o.skips[s.key] = true; });
+  return [...new Set(past.map(s => s.day))].sort((a, b) => a - b).map(d => dayName(d, true));
+}
+/* v2.3.1: a race whose date is filled in but not added yet is added when the athlete moves on
+   (wizard Volgende, leaving the Plan tab), as if "Voeg wedstrijd toe" was tapped. Returns true when a race was added. */
+function addRace(tgt) {
+  const di = $('#race-d'); if (!di || !/^\d{4}-\d{2}-\d{2}$/.test(di.value || '')) return false;
+  const d = di.value, n = $('#race-n') ? $('#race-n').value.trim() : '';
+  if (tgt === P) freezeNow();
+  tgt.races.push({ d, n }); tgt.races.sort((x, y) => x.d.localeCompare(y.d)); if (P && tgt === P) saveAll();
+  di.value = ''; return true;
+}
 document.addEventListener('click', ev => {
   const el = ev.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act, D = UI.wz ? UI.wz.d : UI.settingsD;
@@ -889,20 +953,17 @@ document.addEventListener('click', ev => {
     case 'back': if (history.length > 1) history.back(); else location.hash = '#week'; break;
     case 'fchip': { const tgt = !P ? UI.wz.d : (location.hash === '#plan' ? P : UI.settingsD); setField(tgt, el.dataset.f, el.dataset.v, true); rerender(); break; }
     case 'fset': { const tgt = !P ? UI.wz.d : UI.settingsD; setField(tgt, el.dataset.f, el.dataset.v, false); rerender(); break; }
-    case 'addrace': {
-      const d = $('#race-d').value, n = $('#race-n').value.trim(); if (!d) return;
-      const tgt = !P ? UI.wz.d : (location.hash === '#plan' ? P : UI.settingsD);
-      if (tgt === P) freezeNow();
-      tgt.races.push({ d, n }); tgt.races.sort((x, y) => x.d.localeCompare(y.d)); if (P && tgt === P) saveAll(); rerender(); break;
-    }
+    case 'addrace': { const tgt = !P ? UI.wz.d : (location.hash === '#plan' ? P : UI.settingsD); if (addRace(tgt)) rerender(); break; }
     case 'rmrace': { const tgt = !P ? UI.wz.d : (location.hash === '#plan' ? P : UI.settingsD); if (tgt === P) freezeNow(); tgt.races.splice(+el.dataset.i, 1); if (P && tgt === P) saveAll(); rerender(); break; }
-    case 'wznext': UI.wz.step++; rerender(); scrollTo(0, 0); break;
+    case 'wznext': if ((WZ_STEPS[UI.wz.step].fields || []).includes('races')) addRace(UI.wz.d); UI.wz.step++; rerender(); scrollTo(0, 0); break;
     case 'wzback': UI.wz.step--; rerender(); scrollTo(0, 0); break;
     case 'wzlevel': UI.wz.testMode = el.dataset.v; rerender(); break;
     case 'wzfinish': {
       const d = UI.wz.d; d.start = DN.iso(DN.monday(DN.parse(d.start)));
       if (UI.wz.testMode === 'now') { d.level = levelFromTest(UI.wz.test) || 1; S.tests = [{ w: 1, d: today(), ...UI.wz.test }]; } else d.level = 1;
-      P = d; UI.wz = null; saveAll(); UI.viewWeek = null; location.hash = '#week'; route(); break;
+      P = d; UI.wz = null; const pre = preStartSkips(); saveAll(); UI.viewWeek = null; location.hash = '#week'; route();
+      if (pre.length) toast(t('prestart', { days: pre.length > 1 ? pre.slice(0, -1).join(', ') + ' ' + t('and') + ' ' + pre[pre.length - 1] : pre[0] }), false, 10000);
+      break;
     }
     case 'wk': UI.viewWeek = Math.max(1, UI.viewWeek + +el.dataset.d); rerender(); break;
     /* v2.2 */
@@ -990,11 +1051,18 @@ document.addEventListener('click', ev => {
       const left = Math.max(0, Math.ceil(((G.paused ? G.left : G.end - Date.now())) / 1000)); const b = $('#guided .big'); if (b) b.textContent = left; break;
     }
     case 'gnext': if (G.paused) { G.paused = false; if (G.ps) G.pms += Date.now() - G.ps; G.ps = 0; } advance(); break;
-    case 'gpause':
-      if (G.paused) { G.paused = false; if (G.ps) G.pms += Date.now() - G.ps; G.ps = 0; const s = G.steps[G.i]; if (s.dur) G.end = Date.now() + G.left; else G.start = Date.now() - G.left; }
-      else { G.paused = true; G.ps = Date.now(); const s = G.steps[G.i]; G.left = s.dur ? Math.max(0, G.end - Date.now()) : Date.now() - G.start; try { speechSynthesis.cancel(); } catch (e) { } }
-      render(); break;
-    case 'gstop': stopGuided(); rerender(); break;
+    case 'gpause': if (G.paused) gResume(); else gPause(); render(); break;
+    /* v2.3.1: Stop asks first (the timer pauses): keep training / stop and save as done / stop without saving */
+    case 'gstop': {
+      if (G.done) break;
+      UI.gAsk = { wasPaused: G.paused }; gPause(); render();
+      sheet(`<h3>${t('g_stop_q')}</h3><p class="small muted">${t('g_stop_lead')}</p>
+        <div class="sheetact"><div class="row"><button class="btn primary" data-act="gcont">${t('g_stop_cont')}</button><button class="btn" data-act="gstopsave">${t('g_stop_save')}</button><button class="btn quiet" data-act="gstopquit">${t('g_stop_quit')}</button></div></div>`);
+      break;
+    }
+    case 'gcont': closeSheet(); break;   // the sheet's close listener resumes the timer
+    case 'gstopsave': UI.gAsk = null; closeSheet(); finishGuided(true); break;
+    case 'gstopquit': UI.gAsk = null; closeSheet(); stopGuided(); rerender(); break;
     case 'gvoice': P.voice = P.voice === false; saveAll(); if (P.voice === false) { try { speechSynthesis.cancel(); } catch (e) { } } render(); break;
     case 'markdone': { const r = resolveSession(); if (r) openDone({ w: r.routine ? curWeek() : r.plan.w, key: r.routine ? 'R-' + r.routine : r.slot.key, type: r.ses.type, est: r.ses.est, routine: r.routine, isNew: !!r.routine }); break; }
     case 'grpopen': { const w = +el.dataset.w; if (isDone(w, 'GROUP')) sheet(doneBlock(w, 'GROUP', 'GROUP')); else openDone({ w, key: 'GROUP', type: 'GROUP', est: 60 }); break; }
@@ -1010,12 +1078,9 @@ document.addEventListener('click', ev => {
       else { UI.sw = { f, t0: Date.now() }; rerender(); }
       break;
     }
-    case 'savesettings': {
-      freezeNow();
-      const D2 = UI.settingsD; if (startLocked()) D2.start = P.start; D2.start = DN.iso(DN.monday(DN.parse(D2.start)));
-      if (+D2.level !== +P.level) D2.adj = {};
-      P = clone(D2); saveAll(); document.documentElement.lang = lang(); UI.viewWeek = null; rerender(); const m = $('#smsg'); if (m) m.textContent = t('saved'); break;
-    }
+    case 'savesettings': saveSettings(); rerender(); toast(t('saved')); break;
+    case 'leavesave': saveSettings(); closeSheet(); toast(t('saved')); leaveSettings(); break;
+    case 'leavediscard': UI.settingsD = null; closeSheet(); leaveSettings(); break;
     case 'pause': freezeNow(); P.paused = today(); saveAll(); location.hash = '#week'; break;
     case 'resume': {
       freezeNow(); const from = P.paused, to = today(), wp = planWeekOf(P, from);
@@ -1054,7 +1119,7 @@ document.addEventListener('click', ev => {
       break;
     case 'install': if (deferredInstall) { deferredInstall.prompt(); deferredInstall.userChoice.finally(() => { deferredInstall = null; rerender(); }); } break;
     case 'hideinstall': S.hideInstall = true; saveAll(); rerender(); break;
-    case 'closesheet': closeSheet(); break;
+    case 'closesheet': userCloseSheet(); break;
   }
 });
 function alertCard(m) { sheet(`<p>${esc(m)}</p>`); }
@@ -1063,16 +1128,21 @@ document.addEventListener('input', ev => {
   const tg = ev.target;
   if (tg.id === 'libq') { UI.libQ = tg.value; $('#liblist').innerHTML = libList(); return; }
   if (tg.id === 'libmine') { UI.libMine = tg.checked; $('#liblist').innerHTML = libList(); return; }
+  // v2.3.1: a race date is filled in → the add button names it, so it is clear the race is not in the list yet
+  if (tg.id === 'race-d') { const b = $('[data-act="addrace"] span'); if (b) b.textContent = /^\d{4}-\d{2}-\d{2}$/.test(tg.value) ? t('race_add_d', { d: DN.fmtY(DN.parse(tg.value)) }) : t('wz_add_race'); return; }
   if (tg.dataset.field) {
     const D = !P ? UI.wz.d : UI.settingsD; if (!D) return;
     const k = tg.dataset.field; D[k] = tg.type === 'checkbox' ? tg.checked : tg.value;
     if (k === 'accepted') rerender();
+    if (P) updSaveBar();
     return;
   }
-  if (tg.dataset.lph && UI.settingsD) { const v = parseInt(tg.value, 10); UI.settingsD.loadPerHour = UI.settingsD.loadPerHour || {}; if (v > 0) UI.settingsD.loadPerHour[tg.dataset.lph] = v; else delete UI.settingsD.loadPerHour[tg.dataset.lph]; return; }
+  if (tg.dataset.lph && UI.settingsD) { const v = parseInt(tg.value, 10); UI.settingsD.loadPerHour = UI.settingsD.loadPerHour || {}; if (v > 0) UI.settingsD.loadPerHour[tg.dataset.lph] = v; else delete UI.settingsD.loadPerHour[tg.dataset.lph]; updSaveBar(); return; }
   if (tg.dataset.tk) {
     const key = tg.dataset.tk; const raw = tg.value.replace(',', '.').replace(/[^0-9.\-+]/g, '');
-    const val = raw === '' || isNaN(parseFloat(raw)) ? null : Math.round(parseFloat(raw) * 10) / 10;
+    // v2.3.1: time tests (T1, T4, T5) also accept minutes:seconds, e.g. 1:30 → 90 s (was read as 130)
+    const ms = /^(T1|T4|T5)/.test(key) && /^\s*(\d{1,2})\s*:\s*(\d{1,2})\s*$/.exec(tg.value);
+    const val = ms ? +ms[1] * 60 + +ms[2] : raw === '' || isNaN(parseFloat(raw)) ? null : Math.round(parseFloat(raw) * 10) / 10;
     if (!P) { if (val == null) delete UI.wz.test[key]; else UI.wz.test[key] = val; const btn = $('[data-act="wznext"]'); if (btn) btn.disabled = !levelFromTest(UI.wz.test); return; }
     let rec = S.tests.find(x => x.w === UI.testW); if (!rec) { rec = { w: UI.testW, d: today() }; S.tests.push(rec); }
     if (val == null) delete rec[key]; else rec[key] = val;
@@ -1084,7 +1154,8 @@ document.addEventListener('input', ev => {
 });
 /* v2.2: remember whether the test form is open (a re-render keeps it as the athlete left it) */
 document.addEventListener('toggle', ev => { if (ev.target && ev.target.id === 'testd') UI.testOpen = ev.target.open; }, true);
-document.addEventListener('change', ev => { if (ev.target.dataset && ev.target.dataset.tk && !P) rerender(); if (ev.target.dataset && ev.target.dataset.tk && P && location.hash === '#progress') rerender(); });
+document.addEventListener('change', ev => { if (ev.target.id === 'f-start') rerender();   // v2.3.1: show the "week 1 starts on Monday …" hint
+  if (ev.target.dataset && ev.target.dataset.tk && !P) rerender(); if (ev.target.dataset && ev.target.dataset.tk && P && location.hash === '#progress') rerender(); });
 
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if ((location.hash || '#week') === '#week') rerender(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { }); });
@@ -1188,6 +1259,13 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
   setInterval(checkUpdate, 30 * 60 * 1000);
 }
+/* v2.3.1: the banner only shows when the update arrives while the app is open. After an update in the background the
+   athlete is told once at the next start. An existing athlete without 'seenVersion' (versions before 2.3.1) counts as updated. */
+function updatedNotice() {
+  const seen = store.get('seenVersion', null);
+  if (P && seen !== VERSION) toast(t('upd_done', { v: VERSION }));
+  store.set('seenVersion', VERSION);
+}
 
 /* ---------- 3. send the plan to Intervals.icu automatically, once a week ---------- */
 async function icuAutoPlan() {
@@ -1204,4 +1282,4 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 migrateData(); try { localStorage.setItem('dc:state', JSON.stringify(S)); if (P) localStorage.setItem('dc:profile', JSON.stringify(P)); } catch (e) { }
 freezeNow();
-checkActivation().then(() => { importChallengeFromUrl(); route(); setTimeout(() => { icuCleanup().finally(icuAutoPlan); }, 1500); });
+checkActivation().then(() => { importChallengeFromUrl(); route(); updatedNotice(); setTimeout(() => { icuCleanup().finally(icuAutoPlan); }, 1500); });

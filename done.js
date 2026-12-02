@@ -24,7 +24,7 @@ function openDone(ctx) {
   UI.doneCtx = { ...ctx, rpe };
   const hasKey = !!(P.icuKey && String(P.icuKey).trim());
   const linked = log && log.icu ? `<p class="small muted">${t('dn_linked', { d: DN.fmt(log.icu.at) })}${log.icu.mode === 'watch' ? ' ' + t('dn_linked_watch') : ''}</p>` : '';
-  sheet(`${ctx.finished ? `<p class="eyebrow ok">${IC.check} ${t('g_finished')}</p>` : ''}<h3>${log ? t('dn_edit') : t('dn_title')} · ${esc(typeLabel(ctx.type))}</h3>
+  sheet(`${ctx.finished ? `<p class="eyebrow ok">${IC.check} ${t(ctx.early ? 'g_stopped' : 'g_finished')}</p>` : ''}<h3>${log ? t('dn_edit') : t('dn_title')} · ${esc(typeLabel(ctx.type))}</h3>
     <div class="dn">
       <div class="fld"><span class="lbl" id="dn-dl">${t('dn_date')}</span><div class="dnd"><b id="dn-dtxt">${DN.fmtY(day)}</b>
         <label class="dnchg">${t('dn_change')}<input type="date" id="dn-date" value="${DN.iso(day)}" max="${DN.iso(td)}" aria-labelledby="dn-dl"></label></div></div>
@@ -33,11 +33,18 @@ function openDone(ctx) {
       <label class="fld"><span class="lbl">${t('dn_dur')}</span><input id="dn-dur" inputmode="numeric" value="${dur}"></label>
       <label class="fld"><span class="lbl">${t('dn_note')}</span><textarea id="dn-note" class="note" placeholder="${t('dn_note_ph')}">${esc(log && log.note || '')}</textarea></label>
       ${linked}
-      <div class="sheetact"><p class="msg" id="dn-msg" aria-live="polite"></p><div class="row"><button class="btn big" data-act="dnsave" data-send="${hasKey && P.icuAuto ? 1 : 0}">${hasKey && P.icuAuto ? t('dn_save_send') : t('dn_save')}</button>
+      <div class="sheetact">${ctx.finished ? `<div id="dn-unsaved" class="dnwarn" hidden><p class="msg bad">${t('dn_unsaved')}</p><button class="btn quiet" data-act="dndiscard">${t('dn_discard')}</button></div>` : ''}<p class="msg" id="dn-msg" aria-live="polite"></p><div class="row"><button class="btn big" data-act="dnsave" data-send="${hasKey && P.icuAuto ? 1 : 0}">${hasKey && P.icuAuto ? t('dn_save_send') : t('dn_save')}</button>
         ${hasKey && !P.icuAuto ? `<button class="btn ghost" data-act="dnsave" data-send="1">${t('dn_save_send')}</button>` : ''}</div></div>
     </div>`);
 }
 /* v2.2: the date is shown as DD-MM-YYYY text; the real date field lies invisibly over "wijzig" (opens the iPhone date picker) */
+/* v2.3.1: the sheet of a finished guided session is not closed by ✕ / backdrop / Esc while it is not saved:
+   it shows "nog niet bewaard" with [Niet bewaren]; Bewaar stays the main action. Returns true when it kept the sheet open. */
+function doneGuard() {
+  const c = UI.doneCtx; if (!c || !c.finished || !$('#sheet').open || !$('#dn-dur')) return false;
+  const box = $('#dn-unsaved'); if (box) { box.hidden = false; box.scrollIntoView({ block: 'nearest' }); }
+  return true;
+}
 document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'dn-date') { const o = $('#dn-dtxt'); if (o && ev.target.value) o.textContent = DN.fmtY(DN.parse(ev.target.value)); } });
 async function saveDone(send) {
   const c = UI.doneCtx, m = $('#dn-msg');
@@ -69,7 +76,7 @@ async function saveDone(send) {
     }
   }
   saveAll();
-  UI.doneCtx.isNew = false; UI.doneCtx.w = log.w; UI.doneCtx.key = log.key;
+  UI.doneCtx.isNew = false; UI.doneCtx.w = log.w; UI.doneCtx.key = log.key; UI.doneCtx.finished = false;   // v2.3.1: saved, the sheet may close
   // v2.0: close the sheet after saving; the result (and the Intervals.icu result) is shown at the bottom of the screen
   closeSheet(); rerenderBehindSheet();
   // v2.3: feedback for a newly done plan session: the check mark pops once and the message counts the week
@@ -167,6 +174,7 @@ document.addEventListener('click', async ev => {
   const a = el.dataset.act;
   if (a === 'dnrpe') { UI.doneCtx.rpe = +el.dataset.v; document.querySelectorAll('.dn .rpeb').forEach(b => b.setAttribute('aria-pressed', String(b === el))); }
   if (a === 'dnsave') saveDone(el.dataset.send === '1');
+  if (a === 'dndiscard') { if (UI.doneCtx) UI.doneCtx.finished = false; closeSheet(); }   // v2.3.1: the athlete chose not to save
   if (a === 'dnedit') { const w = +el.dataset.w, k = el.dataset.k, log = findLog(w, k); openDone({ w, key: k, type: el.dataset.t, est: log ? log.est : 30 }); }
   if (a === 'dnsend') {
     const log = findLog(+el.dataset.w, el.dataset.k), m = el.closest('#sheet') ? $('#sheet #dnb-msg') : $('#view #dnb-msg'); if (!log) return;

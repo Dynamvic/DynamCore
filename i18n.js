@@ -23,7 +23,7 @@ const I18N = {
     dn_linked: 'Gekoppeld aan Intervals.icu (laatst verstuurd {d})', dn_linked_watch: '· horloge-activiteit', dn_edit_btn: 'Bewerk', dn_send: 'Stuur naar Intervals.icu', dn_resend: 'Opnieuw sturen',
     dn_undo_q: 'Deze sessie staat ook in Intervals.icu. Daar ook verwijderen? (Bij een horloge-activiteit worden alleen RPE en opmerking weggehaald, de activiteit zelf blijft.)', dn_undo_yes: 'Ja, ook in Intervals.icu', dn_undo_no: 'Nee, alleen in de app', dn_deleted: 'Verwijderd in Intervals.icu.',
     icu_auto: 'Voltooide sessies automatisch naar Intervals.icu sturen', icu_auto_note: 'Zoekt eerst een krachtactiviteit van je horloge op die dag en voegt daar RPE en opmerking aan toe. Geen gevonden? Dan maakt de app een voltooide activiteit aan.',
-    upd_new: 'Er is een nieuwe versie van DynamCore.', upd_reload: 'Nu laden',
+    upd_new: 'Er is een nieuwe versie van DynamCore.', upd_reload: 'Nu laden', upd_done: 'DynamCore is bijgewerkt naar versie {v}.',
     icu_plan_auto: 'Plan elke week automatisch naar Intervals.icu sturen (volgende 4 weken)', icu_auto_plan_ok: 'Intervals.icu-kalender bijgewerkt ({n} sessies).', icu_auto_plan_err: 'Plan niet automatisch verstuurd naar Intervals.icu:',
     bk_file: 'Back-up bewaren als bestand', bk_from_file: 'Herstel uit bestand', bk_done: 'Back-up gemaakt.', bk_last: 'Laatste back-up: {d}', bk_rem_title: 'Tijd voor een back-up.', bk_rem_last: 'Je laatste back-up is van {d}. Je gegevens staan alleen op deze telefoon.', bk_rem_never: 'Je hebt nog geen back-up. Je gegevens staan alleen op deze telefoon.', bk_later: 'Later',
     g_back: 'Vorige',
@@ -84,7 +84,7 @@ const I18N = {
     // progress
     progress_title: 'Vooruitgang', cur_level: 'Huidig niveau', adj_now: 'Bijsturing door RPE', new_test: 'Testresultaten week {n}', test_saved: 'Bewaard. Niveau volgens test: {l}.', test_hint: 'Stopwatch: tik op ⏱ om te starten en opnieuw om te stoppen.',
     t1: 'Eenbenig staan, ogen dicht', t2: 'Vingertoppen–vloer (cm, + voorbij de tenen)', t3: 'Eenbenige bilbrug (herhalingen)', t4: 'Plank op onderarmen', t5: 'Zijplank',
-    t1s: 'Stop als de voet de grond raakt of je grijpt (max 60 s)', t3s: 'Tempo 1 s op, 1 s neer; stop bij vormverlies (max 30)', t4s: 'Stop als de heupen zakken (max 3:00)', t5s: 'Stop als de heup zakt (max 2:00)', t2s: 'Staand, benen gestrekt; laagste punt 2 s vast. Telt niet mee voor je niveau.',
+    t1s: 'Stop als de voet de grond raakt of je grijpt (max 60 s)', t3s: 'Tempo 1 s op, 1 s neer; stop bij vormverlies (max 30)', t4s: 'Stop als de heupen zakken (max 180 s)', t5s: 'Stop als de heup zakt (max 120 s)', t2s: 'Staand, benen gestrekt; laagste punt 2 s vast. Telt niet mee voor je niveau.',
     left: 'Links', right: 'Rechts', rpe_log: 'Laatste sessies', no_logs: 'Nog geen sessies gelogd.', weeks_done: 'Afgewerkte sessies per week', streak: 'Reeks: {n} volledige weken op rij',
     // library
     lib_title: 'Oefeningen', search: 'Zoek op naam of code', only_mine: 'Alleen met mijn materiaal',
@@ -134,7 +134,14 @@ const I18N = {
     /* v2.3: singular forms (used when the count is 1) */
     done_prog: 'Sessie {a} van {b} gedaan deze week.',
     streak_1: 'Reeks: 1 volledige week op rij',card_streak_1: 'volledige week op rij', card_total_1: 'sessie totaal',
-    kind_sessions_1: 'sessie', kind_minutes_1: 'minuut', kind_weeks_1: 'volledige week', kind_type_1: '{t}-sessie'
+    kind_sessions_1: 'sessie', kind_minutes_1: 'minuut', kind_weeks_1: 'volledige week', kind_type_1: '{t}-sessie',
+    /* v2.3.1: unsaved session, stop question, settings save bar, mid-week start, pending race */
+    dn_unsaved: 'Je sessie is nog niet bewaard. Kies een RPE en tik op Bewaar.', dn_discard: 'Niet bewaren',
+    g_stop_q: 'Sessie stoppen?', g_stop_lead: 'De timer staat op pauze.', g_stop_cont: 'Verder trainen', g_stop_save: 'Stoppen en bewaren als gedaan', g_stop_quit: 'Stoppen zonder bewaren', g_stopped: 'Vroeger gestopt',
+    set_unsaved: 'Niet bewaarde wijzigingen', set_leave_q: 'Wijzigingen bewaren?', set_leave_lead: 'Je hebt instellingen gewijzigd maar nog niet bewaard.', set_leave_no: 'Niet bewaren',
+    start_hint: 'Week 1 begint op maandag {d}.', start_hint_past: 'Week 1 begint op maandag {d}. Sessies vóór vandaag tellen niet mee.',
+    prestart: 'Je plan start vandaag. De sessies van {days} vielen ervoor: ze staan op "Overgeslagen" en tellen niet mee.',
+    race_add_d: 'Voeg {d} toe', race_added: 'Wedstrijd toegevoegd.', and: 'en'
   },
   en: {
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
@@ -158,7 +165,7 @@ const I18N = {
     dn_linked: 'Linked to Intervals.icu (last sent {d})', dn_linked_watch: '· watch activity', dn_edit_btn: 'Edit', dn_send: 'Send to Intervals.icu', dn_resend: 'Send again',
     dn_undo_q: 'This session is also in Intervals.icu. Delete it there too? (For a watch activity only the RPE and remark are removed; the activity itself stays.)', dn_undo_yes: 'Yes, also in Intervals.icu', dn_undo_no: 'No, only in the app', dn_deleted: 'Deleted in Intervals.icu.',
     icu_auto: 'Send completed sessions to Intervals.icu automatically', icu_auto_note: 'First looks for a strength activity from your watch on that day and adds the RPE and remark to it. None found? Then the app creates a completed activity.',
-    upd_new: 'A new version of DynamCore is available.', upd_reload: 'Load now',
+    upd_new: 'A new version of DynamCore is available.', upd_reload: 'Load now', upd_done: 'DynamCore was updated to version {v}.',
     icu_plan_auto: 'Send the plan to Intervals.icu automatically every week (next 4 weeks)', icu_auto_plan_ok: 'Intervals.icu calendar updated ({n} sessions).', icu_auto_plan_err: 'Plan not sent to Intervals.icu automatically:',
     bk_file: 'Save back-up as a file', bk_from_file: 'Restore from file', bk_done: 'Back-up made.', bk_last: 'Last back-up: {d}', bk_rem_title: 'Time for a back-up.', bk_rem_last: 'Your last back-up is from {d}. Your data is only on this phone.', bk_rem_never: 'You have no back-up yet. Your data is only on this phone.', bk_later: 'Later',
     g_back: 'Back',
@@ -212,7 +219,7 @@ const I18N = {
     routines_title: 'Routines', r_act: 'Pre-race activation', r_act_d: '~12 min before a race or hard workout.', r_rec: 'Post-ride recovery', r_rec_d: '~10–15 min after a long or hard ride.', r_travel: 'Hotel session', r_travel_d: 'No equipment, little space.', r_extra: 'Extra session', r_extra_d: 'A one-off session of your choice, not counted in your plan.', r_test: 'Test', r_test_d: 'Sets your level. Repeat every recovery week.',
     progress_title: 'Progress', cur_level: 'Current level', adj_now: 'RPE adjustment', new_test: 'Test results week {n}', test_saved: 'Saved. Level from test: {l}.', test_hint: 'Stopwatch: tap ⏱ to start and again to stop.',
     t1: 'Single-leg balance, eyes closed', t2: 'Fingertips to floor (cm, + past the toes)', t3: 'Single-leg glute bridge (reps)', t4: 'Forearm plank', t5: 'Side plank',
-    t1s: 'Stop when the foot touches down or you grab (max 60 s)', t3s: 'Tempo 1 s up, 1 s down; stop at loss of form (max 30)', t4s: 'Stop when the hips drop (max 3:00)', t5s: 'Stop when the hip drops (max 2:00)', t2s: 'Standing, legs straight; hold the lowest point 2 s. Does not count toward your level.',
+    t1s: 'Stop when the foot touches down or you grab (max 60 s)', t3s: 'Tempo 1 s up, 1 s down; stop at loss of form (max 30)', t4s: 'Stop when the hips drop (max 180 s)', t5s: 'Stop when the hip drops (max 120 s)', t2s: 'Standing, legs straight; hold the lowest point 2 s. Does not count toward your level.',
     left: 'Left', right: 'Right', rpe_log: 'Recent sessions', no_logs: 'No sessions logged yet.', weeks_done: 'Completed sessions per week', streak: 'Streak: {n} complete weeks in a row',
     lib_title: 'Exercises', search: 'Search by name or code', only_mine: 'Only with my equipment',
     settings: 'Settings', s_profile: 'Profile', s_week: 'Week', s_planning: 'Planning', s_app: 'App', voice: 'Spoken cues', travel_always: 'Travel mode always on', phase_override: 'Phase', phase_auto: 'Automatic (from races)',
@@ -260,7 +267,14 @@ const I18N = {
     /* v2.3: singular forms (used when the count is 1) */
     done_prog: 'Session {a} of {b} done this week.',
     streak_1: 'Streak: 1 complete week in a row',card_streak_1: 'complete week in a row', card_total_1: 'session in total',
-    kind_sessions_1: 'session', kind_minutes_1: 'minute', kind_weeks_1: 'complete week', kind_type_1: '{t} session'
+    kind_sessions_1: 'session', kind_minutes_1: 'minute', kind_weeks_1: 'complete week', kind_type_1: '{t} session',
+    /* v2.3.1 */
+    dn_unsaved: 'Your session is not saved yet. Pick an RPE and tap Save.', dn_discard: "Don't save",
+    g_stop_q: 'Stop the session?', g_stop_lead: 'The timer is paused.', g_stop_cont: 'Keep training', g_stop_save: 'Stop and save as done', g_stop_quit: 'Stop without saving', g_stopped: 'Stopped early',
+    set_unsaved: 'Unsaved changes', set_leave_q: 'Save your changes?', set_leave_lead: 'You changed settings but have not saved them yet.', set_leave_no: "Don't save",
+    start_hint: 'Week 1 starts on Monday {d}.', start_hint_past: "Week 1 starts on Monday {d}. Sessions before today don't count.",
+    prestart: 'Your plan starts today. The sessions on {days} came before that: they are marked "Skipped" and don\'t count.',
+    race_add_d: 'Add {d}', race_added: 'Race added.', and: 'and'
   }
 };
 

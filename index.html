@@ -43,6 +43,8 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0}
+/* v2.3.1: no zoom on a fast double tap (pinch-to-zoom keeps working – never user-scalable=no) */
+html{touch-action:manipulation}
 body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.45;-webkit-tap-highlight-color:transparent;padding-top:env(safe-area-inset-top,0px)}
 body.noscroll{overflow:hidden}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--bg)}
@@ -221,9 +223,15 @@ ol.ex li{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center}
 .sesshead .ident{font-size:15px;margin-top:2px}
 .card.wph p{margin:0}
 .gmid .icue{font-weight:600}
-.stick{display:grid;gap:8px}
 .stickbar{position:sticky;bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px) + 10px);z-index:5}
 .stickbar .btn{box-shadow:0 6px 20px rgba(0,0,0,.22)}
+/* v2.3.1: settings save bar (only while something is changed) and the "not saved yet" box in the done sheet */
+.savebar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-weight:600}
+.savebar[hidden]{display:none}
+.savebar .btn{box-shadow:none}
+.dnwarn{display:grid;gap:6px}
+.dnwarn[hidden]{display:none}
+.dnwarn .msg{margin:0}
 details.card{display:block}
 details.card>summary{min-height:44px;display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:16px;cursor:pointer;list-style:none}
 details.card>summary::-webkit-details-marker{display:none}
