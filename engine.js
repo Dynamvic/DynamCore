@@ -31,6 +31,16 @@ const PRIORITY = {
   taper:     ['CORE', 'MOB', 'MOB', 'CORE', 'MOB'],
   race:      ['ACT', 'MOB', 'MOB', 'ACT', 'MOB']
 };
+/* v2.4 (coach 03-12-2026, review/phase1-group-legs.md R3): in the base phase the 4th session is a 2nd LEG instead of a
+   2nd CORE (2 leg stimuli per week in the preparation phase, 1 in season). Only base 4/wk changes (2, 3 and 5/wk and
+   the other phases keep PRIORITY exactly); weeks before S.prioFrom keep the old list (history). */
+const BASE4_V24 = ['LEG', 'CORE', 'MOB', 'LEG'];
+/* v2.4 (R1/R2): from S.grpFrom a group session that is off for a week ("Ik kan niet") is replaced by one home session of
+   its type (ov.mk = day, ov.mkT = type; mk -1 = no replacement) and a skipped group no longer counts as leg work.
+   Missing S.grpFrom / S.prioFrom = data from before v2.4: the old rules (the app sets both at start-up / at the wizard). */
+const grpFrom = st => (st && Number.isInteger(st.grpFrom) ? st.grpFrom : Infinity);
+const prioFrom = st => (st && Number.isInteger(st.prioFrom) ? st.prioFrom : Infinity);
+const MK_NONE_PHASES = ['taper', 'race', 'offseason'];
 
 /* Session templates. A slot is "pattern" or "patternA|patternB" (fallbacks); a trailing digit fixes the level. */
 const TPL = {
@@ -206,8 +216,10 @@ function computeBase(p, st, w) {
   const rec = isRecovery(p, st, w);
   const ov = st.weekOv[w] || {};
   const N = Math.max(2, Math.min(5, +p.perWeek || 3));
-  let types = PRIORITY[phase].slice(0, N);
-  const g = p.group && p.group.on && !ov.groupOff ? { day: +p.group.day, focus: ov.groupFocus || p.group.focus || [] } : null;
+  let types = phase === 'base' && N === 4 && w >= prioFrom(st) ? [...BASE4_V24] : PRIORITY[phase].slice(0, N);
+  // v2.4: from grpFrom "group off" no longer re-plans the week from the priority list (F2); weekPlan removes the group
+  // and adds the replacement instead, so the rest of the week stays as it was
+  const g = p.group && p.group.on && (w >= grpFrom(st) || !ov.groupOff) ? { day: +p.group.day, focus: ov.groupFocus || p.group.focus || [] } : null;
   if (g) {
     const gt = groupTypeOf(g.focus);
     const i = types.indexOf(gt);
@@ -234,7 +246,8 @@ function baseOf(p, st, w) {
   const monday = mondayOfWeek(p, w);
   if (snap.upto == null) {
     let rec = !!snap.rec; if (typeof ov.rec === 'boolean') rec = ov.rec;
-    const slots = snap.slots.filter(s => !(s.type === 'GROUP' && ov.groupOff)).map(s => s.type === 'GROUP' && ov.groupFocus ? { ...s, focus: ov.groupFocus } : { ...s });
+    // v2.4: from grpFrom the group stays here; weekPlan removes it (and adds the replacement)
+    const slots = snap.slots.filter(s => !(s.type === 'GROUP' && ov.groupOff && w < grpFrom(st))).map(s => s.type === 'GROUP' && ov.groupFocus ? { ...s, focus: ov.groupFocus } : { ...s });
     return { monday, phase: snap.phase, rec, travel: !!(ov.travel ?? snap.travel), slots, dropped: snap.dropped || 0, block: snap.block };
   }
   /* v2.0.1: a planned session with the same type on the same planned day as a frozen one IS that session (it may be done
@@ -274,9 +287,21 @@ function repairSnaps(st, isDoneFn) {
   });
   return removed;
 }
+/* v2.4: the replacement of a group session that is off for the week (R1). Not part of the frozen data: it follows ov. */
+const mkKey = T => `${T}-MK`;
+function makeupSlot(ov) {
+  if (!ov.groupOff || !Number.isInteger(ov.mk) || ov.mk < 0 || ov.mk > 6 || !['LEG', 'CORE', 'MOB'].includes(ov.mkT)) return null;
+  return { type: ov.mkT, day: ov.mk, key: mkKey(ov.mkT), idx: 9, mk: true };
+}
 function weekPlan(p, st, w) {
   const b = baseOf(p, st, w), ov = st.weekOv[w] || {};
-  const out = b.slots.map(s => ({ ...s }));
+  const v24 = w >= grpFrom(st);
+  let out = b.slots.map(s => ({ ...s }));
+  if (v24 && ov.groupOff) {   // F1: also when the group day has passed (frozen). The app offers "off" only while the group is not done.
+    const hadGroup = out.some(s => s.type === 'GROUP');   // group switched off in Settings later → no replacement either
+    out = out.filter(s => s.type !== 'GROUP');
+    const mk = hadGroup && makeupSlot(ov); if (mk) out.push(mk);
+  }
   out.forEach(s => {
     s.day = effDay(ov, s);
     const paused = pausedDay(p, b.monday + s.day);
@@ -284,7 +309,45 @@ function weekPlan(p, st, w) {
     if (paused) s.paused = true;
   });
   out.sort((a, b2) => a.day - b2.day);
-  return { w, monday: b.monday, phase: b.phase, rec: b.rec, travel: b.travel, slots: out, dropped: b.dropped, block: b.block };
+  const r = { w, monday: b.monday, phase: b.phase, rec: b.rec, travel: b.travel, slots: out, dropped: b.dropped, block: b.block };
+  if (v24) r.v24 = true;
+  return r;
+}
+/* v2.4 R1: where does the replacement of a group session go? (coach 03-12-2026)
+   Type = the group's type (legs/strength → LEG, identity A). No replacement in a recovery week, taper, race week or
+   off-season (less load is the point there). Candidate days: the athlete's training days + the group day, from today on,
+   not paused. Not on a day with another hard session (CORE/LEG/ACT), not the day before or after a session of the same
+   type (same muscles within 24 h), a LEG not on the day before a hard bike day. Among the rest the planner's spacing score
+   (next to another hard session +8, CORE before a hard bike day +2, LEG on a hard bike day −1), +1 for a day that already
+   has a session, −0,5 for the group day; ties → earliest day. Returns { type, day } with day −1 and why 'phase' | 'day'. */
+function makeupFor(p, st, w, todayNum) {
+  const ov = st.weekOv[w] || {};
+  const T = groupTypeOf(ov.groupFocus || (p.group && p.group.focus) || []);
+  const st2 = { ...st, weekOv: { ...st.weekOv, [w]: { ...ov, groupOff: true, mk: -1 } } };
+  const pl = weekPlan(p, st2, w);
+  if (pl.rec || MK_NONE_PHASES.includes(pl.phase)) return { type: T, day: -1, why: 'phase' };
+  const gDay = ov.moves && ov.moves.GROUP != null ? +ov.moves.GROUP : +(p.group && p.group.day);
+  const hb = new Set((p.hardBike || []).map(Number));
+  const act = pl.slots.filter(s => !s.skipped), isHard = s => HARD.has(s.type) || s.type === 'ACT';
+  const cands = [...new Set([...(p.days || []).map(Number), gDay])].filter(d => Number.isInteger(d) && d >= 0 && d <= 6 && pl.monday + d >= todayNum && !pausedDay(p, pl.monday + d));
+  let best = -1, bestS = Infinity;
+  cands.sort((a, b) => a - b).forEach(d => {
+    if (T !== 'MOB') {
+      if (act.some(s => s.day === d && isHard(s))) return;
+      if (act.some(s => s.type === T && Math.abs(s.day - d) === 1)) return;
+      if (T === 'LEG' && hb.has((d + 1) % 7)) return;
+    }
+    let sc = 0;
+    if (T !== 'MOB') {
+      if (act.some(s => isHard(s) && Math.abs(s.day - d) === 1)) sc += 8;
+      if (T === 'CORE' && hb.has((d + 1) % 7)) sc += 2;
+      if (T === 'LEG' && hb.has(d)) sc -= 1;
+    }
+    if (act.some(s => s.day === d)) sc += 1;
+    if (d === gDay) sc -= 0.5;
+    if (sc < bestS) { bestS = sc; best = d; }
+  });
+  return best < 0 ? { type: T, day: -1, why: 'day' } : { type: T, day: best };
 }
 /* Freeze the weeks that have started: past weeks completely, the current week up to today (+ sessions already done). */
 function freezeWeeks(p, st, todayNum, isDoneFn) {
@@ -575,19 +638,30 @@ function weekPhase(p, plan) {
 }
 
 /* identities of the CORE/LEG sessions of a week (fixed by session number, so moving or skipping changes nothing) */
+/* v2.4 (F3): from grpFrom a skipped (or paused) group session no longer counts as identity A of its type */
+function countingGroup(plan) {
+  const g = plan.slots.find(s => s.type === 'GROUP');
+  return g && !(plan.v24 && g.skipped) ? g : null;
+}
+/* type whose identity A is already taken this week: by the group session, or (v2.4) by its replacement, which IS that A */
+function aTakenBy(plan) {
+  const g = countingGroup(plan), mk = plan.slots.find(s => s.mk);
+  return mk ? mk.type : g ? groupTypeOf(g.focus) : null;
+}
 function weekIdentities(plan) {
-  const out = {}, g = plan.slots.find(s => s.type === 'GROUP'), gt = g ? groupTypeOf(g.focus) : null;
+  const out = {}, gt = aTakenBy(plan);
   ['CORE', 'LEG'].forEach(T => {
-    const list = plan.slots.filter(s => s.type === T).sort((a, b) => (a.idx || 0) - (b.idx || 0) || String(a.key).localeCompare(String(b.key)));
+    let list = plan.slots.filter(s => s.type === T).sort((a, b) => (a.idx || 0) - (b.idx || 0) || String(a.key).localeCompare(String(b.key)));
+    const mk = list.find(s => s.mk); if (mk) { out[mk.key] = 'A'; list = list.filter(s => s !== mk); }
     const seq = gt === T ? ['B', 'C', 'A'] : list.length === 1 ? ['M'] : ['A', 'B', 'C'];
     list.forEach((s, i) => { out[s.key] = seq[Math.min(i, seq.length - 1)]; });
   });
   return out;
 }
 function extraIdentity(plan, T) {
-  const g = plan.slots.find(s => s.type === 'GROUP'), gt = g ? groupTypeOf(g.focus) : null;
-  const n = plan.slots.filter(s => s.type === T).length;
-  if (gt === T) return ['B', 'C', 'A'][Math.min(n, 2)];
+  const gt = aTakenBy(plan), hasMk = plan.slots.some(s => s.mk && s.type === T);
+  const n = plan.slots.filter(s => s.type === T && !s.mk).length;
+  if (gt === T || hasMk) return ['B', 'C', 'A'][Math.min(n, 2)];
   if (n === 1) return 'C';
   return ['A', 'B', 'C'][Math.min(n, 2)];
 }
@@ -623,7 +697,7 @@ function weekPicks(p, plan) {
   const order = { A: 0, M: 1, B: 2, C: 3 };
   const ses = plan.slots.filter(s => s.type === 'CORE' || s.type === 'LEG').map(s => ({ s, id: ids[s.key] }))
     .sort((a, b) => (a.s.type === b.s.type ? 0 : a.s.type === 'CORE' ? -1 : 1) || order[a.id] - order[b.id] || (a.s.idx || 0) - (b.s.idx || 0));
-  const g = plan.slots.find(s => s.type === 'GROUP'), legA = ses.some(x => x.s.type === 'LEG' && (x.id === 'A' || x.id === 'M')) || !!(g && groupTypeOf(g.focus) === 'LEG');
+  const g = countingGroup(plan), legA = ses.some(x => x.s.type === 'LEG' && (x.id === 'A' || x.id === 'M')) || !!(g && groupTypeOf(g.focus) === 'LEG');
   const weekUsed = new Set(), out = {};
   ses.forEach(x => { out[x.s.key] = specsFor(x.s.type, x.id, style, legA); });
   const ctx = makeCtx(p, plan.travel);
@@ -696,7 +770,7 @@ function buildSessionV2(p, st, plan, slot, opts = {}) {
     if (r && !travel === !plan.travel) ident = r.ident;
     else {
       ident = slot.key === 'R-TRAVEL' ? 'B' : routine ? extraIdentity(plan, type) : (wk.ids[slot.key] || 'M');
-      const gg = plan.slots.find(s => s.type === 'GROUP'), legA = plan.slots.some(s => s.type === 'LEG' && ['A', 'M'].includes(wk.ids[s.key])) || !!(gg && groupTypeOf(gg.focus) === 'LEG');
+      const gg = countingGroup(plan), legA = plan.slots.some(s => s.type === 'LEG' && ['A', 'M'].includes(wk.ids[s.key])) || !!(gg && groupTypeOf(gg.focus) === 'LEG');
       r = specsFor(type, ident, style, legA);
       const used = routine ? new Set(wk.weekUsed) : new Set([...wk.weekUsed].filter(id => !(wk.out[slot.key] || { used: new Set() }).used.has(id)));
       [true, false].forEach(mustPass => r.specs.forEach((sp, i) => {

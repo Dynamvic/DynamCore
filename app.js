@@ -1,7 +1,7 @@
 'use strict';
 /* DynamCore – user interface. Data: exercises.js, engine.js, i18n.js. Everything is stored on this phone only. */
 
-const VERSION = '2.3.2';
+const VERSION = '2.4.0';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -22,7 +22,11 @@ let S = Object.assign({ weekOv: {}, logs: [], tests: [], suggest: null, hideInst
    v2.1 (data version 4): S.engFrom = first plan week built with the new session builder (structured variation). Coach
    decision O4a: an athlete who already logged sessions switches at the start of the next block, so the current block
    keeps its arc; without logged sessions the new builder is used from week 1. Weeks before S.engFrom keep the v2.0.1
-   builder, so what they show does not change. From v2.1 every completed session also stores its exercises (log.ses). */
+   builder, so what they show does not change. From v2.1 every completed session also stores its exercises (log.ses).
+   v2.4 (data version 5, coach 03-12-2026): S.grpFrom = first plan week with the new group rules (replacement "Ik kan
+   niet", skipped group no longer counts as leg work) = the current week; S.prioFrom = first week with the new base-phase
+   order (2nd LEG instead of 2nd CORE at 4/wk) = next week, so the running week doesn't reshuffle. A new plan (wizard)
+   gets both from week 1. A week from grpFrom with "geen groepssessie" set by an older version gets its replacement once. */
 function firstV2Week() {
   const started = (S.logs || []).some(l => l && l.type && l.type !== 'GROUP');
   const cw = planWeekOf(P, today());
@@ -35,12 +39,20 @@ function migrateData() {
   if (!S.weekSnap || typeof S.weekSnap !== 'object' || Array.isArray(S.weekSnap)) S.weekSnap = {};
   if (P && !Array.isArray(P.pauses)) P.pauses = [];
   if (!S.blkSwaps || typeof S.blkSwaps !== 'object' || Array.isArray(S.blkSwaps)) S.blkSwaps = {};
-  if (!P || !P.start) { S.dataV = 4; if (!Number.isFinite(S.engFrom)) S.engFrom = 1; return; }
+  if (!P || !P.start) { S.dataV = 5; if (!Number.isFinite(S.engFrom)) S.engFrom = 1; if (!Number.isInteger(S.grpFrom)) S.grpFrom = 1; if (!Number.isInteger(S.prioFrom)) S.prioFrom = 1; return; }
   repairSnaps(S, isDone);
   if (P.paused != null) { const wp = planWeekOf(P, P.paused); Object.keys(S.weekSnap).forEach(k => { if (+k > wp) delete S.weekSnap[k]; }); }
   routinesByDate();
   if ((S.dataV || 0) < 3) { orphanSweep(); S.dataV = 3; }
   if ((S.dataV || 0) < 4 || !Number.isFinite(S.engFrom)) { if (!Number.isFinite(S.engFrom)) S.engFrom = firstV2Week(); S.dataV = 4; }
+  if ((S.dataV || 0) < 5 || !Number.isInteger(S.grpFrom) || !Number.isInteger(S.prioFrom)) {
+    const cw = planWeekOf(P, today());
+    if (!Number.isInteger(S.grpFrom)) S.grpFrom = Math.max(1, cw);
+    if (!Number.isInteger(S.prioFrom)) { S.prioFrom = cw < 1 ? 1 : cw + 1; if (P.icuKey) S.icuResend = true; }   // future base weeks may change: re-send the plan once
+    Object.keys(S.weekOv || {}).forEach(k => { const w = +k, o = S.weekOv[k];
+      if (w >= S.grpFrom && o && o.groupOff && o.mk === undefined) { const r = makeupFor(P, S, w, Math.max(today(), mondayOfWeek(P, w))); o.mk = r.day; o.mkT = r.type; } });
+    S.dataV = 5;
+  }
 }
 /* routines (keys R-…) belong to the plan week of their date (coach 19-11-2026: also when done during a pause) */
 function routinesByDate() { (S.logs || []).forEach(l => { if (String(l.key).startsWith('R-') && Number.isFinite(l.d)) l.w = planWeekOf(P, l.d); }); }
@@ -314,7 +326,7 @@ function todayCard(plan) {
   const alsoL = also ? `<button class="linkbtn" ${also.type === 'GROUP' ? `data-act="grpopen" data-w="${w}"` : `data-act="open" data-w="${w}" data-k="${also.key}"`}>${t('today_also', { t: esc(slotTitle(also)) })}</button>` : '';
   if (s.type === 'GROUP')
     return `<section class="card todayc" style="--tc:${typeColor('GROUP')}">${head}<b class="tdt">${esc(slotTitle(s))}</b>
-      <div class="tdb"><button class="btn big" data-act="grpopen" data-w="${w}">${IC.check}<span>${t('today_done_btn')}</span></button></div>${alsoL}</section>`;
+      <div class="tdb"><button class="btn big" data-act="grpopen" data-w="${w}">${IC.check}<span>${t('today_done_btn')}</span></button>${plan.v24 ? `<button class="btn quiet" data-act="grpcant" data-w="${w}">${t('grp_cant_short')}</button>` : ''}</div>${alsoL}</section>`;
   const ses = buildSession(P, S, plan, s);
   return `<section class="card todayc" style="--tc:${typeColor(s.type)}">${head}
     <button class="si" data-act="open" data-w="${w}" data-k="${s.key}"><b class="tdt">${t('type_' + s.type)}${s.test ? ' + TEST' : ''}</b><span class="meta">${t('est', { n: ses.est })} · ${ses.ident ? t('ident_' + ses.type + '_' + ses.ident) : t('style_' + ses.style)} · RPE ${RPE_TARGET[s.type]}</span>${eqIcons(sessionEquip(P, ses))}</button>
@@ -331,7 +343,7 @@ function slotCard(plan, s, dn) {
   }
   const ses = buildSession(P, S, plan, s);
   return `<div class="slot" style="--tc:${typeColor(s.type)}"><button class="si" data-act="open" data-w="${w}" data-k="${s.key}">
-    <span class="tk">${t('typeS_' + s.type)}${s.test ? ' + TEST' : ''}</span><b>${t('type_' + s.type)}</b><span class="meta">${t('est', { n: ses.est })} · ${ses.ident ? t('ident_' + ses.type + '_' + ses.ident) : t('style_' + ses.style)} · RPE ${RPE_TARGET[s.type]}</span>${eqIcons(sessionEquip(P, ses))}${status}</button>${menu}</div>`;
+    <span class="tk">${t('typeS_' + s.type)}${s.test ? ' + TEST' : ''}</span><b>${t('type_' + s.type)}</b><span class="meta">${t('est', { n: ses.est })} · ${ses.ident ? t('ident_' + ses.type + '_' + ses.ident) : t('style_' + ses.style)} · RPE ${RPE_TARGET[s.type]}</span>${s.mk ? `<span class="meta mkt">${t('mk_tag')}</span>` : ''}${eqIcons(sessionEquip(P, ses))}${status}</button>${menu}</div>`;
 }
 function slotMenu(w, k) {
   const plan = weekPlan(P, S, w), s = plan.slots.find(x => x.key === k); if (!s) return;
@@ -341,10 +353,12 @@ function slotMenu(w, k) {
     if (s.skipped) items += b('unskip', t('undo_skip'));
     else {
       items += s.type === 'GROUP' ? b('grpopen', t('mark_done')) : b('slotdone', t('mark_done'));
+      if (s.type === 'GROUP' && plan.v24) items += b('grpcant', t('grp_cant'));   // v2.4 R1
       if (moveDays(plan, s).length) items += b('movesheet', t('move'));
-      items += b('skip', t('skip'));
+      items += b('skip', s.type === 'GROUP' && plan.v24 ? t('grp_skip') : t('skip'));
     }
   }
+  if (s.mk && !done) items += b('grpback', t('grp_undo'));   // v2.4: the replacement → group back
   if (s.type === 'GROUP') items += b('groupedit', t('group_edit'));
   sheet(`<h3>${esc(slotTitle(s))}</h3><p class="small muted">${dayName(s.day, true)} ${DN.fmt(dn)}</p><div class="menu">${items}</div>`);
 }
@@ -906,24 +920,27 @@ function icuEventFor(plan, s, w) {
 /* One session moved / skipped / un-skipped: update only that planned workout in Intervals.icu.
    Skipped → planned workout deleted. Moved or back on → upserted on its external_id (same workout, new date).
    A session that was never sent and lies outside the period sent so far is left for the next "send plan". */
-async function icuSyncSlot(w, key) {
+async function icuSyncSlot(w, key, quiet) {   // v2.4: quiet = only errors are shown (the caller shows its own message)
   if (!P.icuKey || !String(P.icuKey).trim()) return;
   const ext = icuExtId(w, key), sent = (S.icuSent || {})[ext];
-  const plan = weekPlan(P, S, w), s = plan.slots.find(x => x.key === key); if (!s) return;
-  const dn = plan.monday + s.day, td = today();
+  const plan = weekPlan(P, S, w), s = plan.slots.find(x => x.key === key);
+  const say = m => { if (!quiet) toast(m); };
+  const td = today();
+  if (!s && isDone(w, key)) return;   // a completed session keeps its planned workout (v1.7)
   try {
-    if (s.skipped || isDone(w, key)) {
-      if (!sent || sent.id == null) return;
+    if (!s || s.skipped || isDone(w, key)) {   // v2.4: a session that left the plan (group off, replacement undone) is deleted too
+      if (!sent || sent.id == null || (!s && sent.day != null && sent.day < td)) return;
       await icuFetch(`/events/${sent.id}`, { method: 'DELETE' }); delete S.icuSent[ext]; saveAll();
-      return toast(t('mv_icu_deleted'));
+      return say(t('mv_icu_deleted'));
     }
+    const dn = plan.monday + s.day;
     if (dn < td) return;
-    if (!sent && !(S.icuSentUntil && dn <= S.icuSentUntil)) return toast(t('mv_icu_later'));
+    if (!sent && !(S.icuSentUntil && dn <= S.icuSentUntil)) return say(t('mv_icu_later'));
     const { _day, ...ev } = icuEventFor(plan, s, w);
     const res = await icuFetch('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify([ev]) });
     const r0 = Array.isArray(res) ? res.find(x => x && x.external_id === ext) : null;
     S.icuSent = S.icuSent || {}; S.icuSent[ext] = { id: r0 ? r0.id : sent && sent.id, day: dn }; saveAll();
-    toast(t('mv_icu_ok', { d: `${dayName(s.day, true)} ${DN.fmt(dn)}` }));
+    say(t('mv_icu_ok', { d: `${dayName(s.day, true)} ${DN.fmt(dn)}` }));
   } catch (e) { toast(icuError(e), true); }
 }
 function toast(msg, bad, ms) {   // ms (v2.3.1): optional display time for longer messages
@@ -964,6 +981,27 @@ function voiceSelect(D) {
 
 /* ---------- events ---------- */
 function weekOv(w) { return S.weekOv[w] || (S.weekOv[w] = {}); }
+/* v2.4 R1 (coach 03-12-2026): "Ik kan niet" – the group session is off for this week and replaced by one home session of
+   its type on the best day left (engine makeupFor), or by nothing (recovery week, taper, race week, off-season, or no
+   good day left). "Groepssessie toch doen" puts it back. Intervals.icu: group workout deleted, replacement sent (and back). */
+function groupCant(w) {
+  const o = weekOv(w), r = makeupFor(P, S, w, today());
+  o.groupOff = true; o.mk = r.day; o.mkT = r.type;
+  saveAll(); closeSheet(); rerender();
+  const pl = weekPlan(P, S, w);
+  const msg = r.day >= 0 ? t('mk_ok', { t: t('type_' + r.type), d: `${dayName(r.day, true)} ${DN.fmt(pl.monday + r.day)}` })
+    : r.why === 'phase' ? t('mk_none_phase', { ph: pl.rec && pl.phase !== 'race' ? t('recovery_week') : t('phase_' + pl.phase) }) : t('mk_none_day');
+  toast(msg, false, 7000);
+  icuSyncSlot(w, 'GROUP', true).then(() => { if (r.day >= 0) icuSyncSlot(w, mkKey(r.type), true); });
+}
+function groupBack(w) {
+  const o = weekOv(w), k = o.mkT ? mkKey(o.mkT) : null;
+  delete o.groupOff; delete o.mk; delete o.mkT;
+  if (k) ['moves', 'skips', 'dur', 'swaps'].forEach(f => { if (o[f]) delete o[f][k]; });
+  saveAll(); closeSheet(); rerender(); toast(t('mk_undone'));
+  icuSyncSlot(w, 'GROUP', true).then(() => { if (k) icuSyncSlot(w, k, true); });
+}
+const mkDone = w => { const o = S.weekOv[w]; return !!(o && o.mkT && isDone(w, mkKey(o.mkT))); };
 /* v2.3.1: starting mid-week – week 1 starts on its Monday, so the sessions on days before the first day in the app
    are set to "Overgeslagen" (existing skip): they don't count as missed, in "a van b", the streak or the share card.
    Runs once, at "Start mijn plan". Returns the day names that were skipped. */
@@ -999,6 +1037,7 @@ document.addEventListener('click', ev => {
     case 'wzfinish': {
       const d = UI.wz.d; d.start = DN.iso(DN.monday(DN.parse(d.start)));
       if (UI.wz.testMode === 'now') { d.level = levelFromTest(UI.wz.test) || 1; S.tests = [{ w: 1, d: today(), ...UI.wz.test }]; } else d.level = 1;
+      S.grpFrom = 1; S.prioFrom = 1; S.dataV = Math.max(S.dataV || 0, 5);   // v2.4: a new plan uses the new rules from week 1
       P = d; UI.wz = null; const pre = preStartSkips(); saveAll(); UI.viewWeek = null; location.hash = '#week'; route();
       if (pre.length) toast(t('prestart', { days: pre.length > 1 ? pre.slice(0, -1).join(', ') + ' ' + t('and') + ' ' + pre[pre.length - 1] : pre[0] }), false, 10000);
       break;
@@ -1013,8 +1052,10 @@ document.addEventListener('click', ev => {
     }
     case 'slotmenu': slotMenu(+el.dataset.w, el.dataset.k); break;
     case 'weekmenu': {
-      const w = +el.dataset.w, tv = !!weekPlan(P, S, w).travel;
-      sheet(`<h3>${t('week_opts')} · ${t('week_n', { n: w })}</h3><div class="chips col">${chip('travel', `data-w="${w}"`, tv, t('travel_mode'))}</div><p class="small muted">${t('travel_on')}</p>`);
+      const w = +el.dataset.w, pl = weekPlan(P, S, w), tv = !!pl.travel, o = S.weekOv[w] || {};
+      // v2.4: a group session that is off this week can be put back here (also when there is no replacement)
+      const grp = pl.v24 && P.group && P.group.on && o.groupOff && !mkDone(w) ? `<p class="small">${t('grp_off_week')}</p><button class="btn quiet wide" data-act="grpback" data-w="${w}">${t('grp_undo')}</button>` : '';
+      sheet(`<h3>${t('week_opts')} · ${t('week_n', { n: w })}</h3><div class="chips col">${chip('travel', `data-w="${w}"`, tv, t('travel_mode'))}</div><p class="small muted">${t('travel_on')}</p>${grp}`);
       break;
     }
     case 'animplay': { const sv = el.querySelector('svg.anim'); if (!sv) break; const on = sv.classList.toggle('still'); el.setAttribute('aria-pressed', String(!on)); el.classList.toggle('on', !on); ANIMV.kick(); break; }
@@ -1048,11 +1089,15 @@ document.addEventListener('click', ev => {
     case 'groupedit': {
       const w = +el.dataset.w, o = weekOv(w); UI.groupW = w;
       const focus = o.groupFocus || P.group.focus;
-      sheet(`<h3>${t('type_GROUP')} · ${t('week_n', { n: w })}</h3><div class="chips">${chip('groupoff', '', !!o.groupOff, t('group_off'))}</div>
+      sheet(`<h3>${t('type_GROUP')} · ${t('week_n', { n: w })}</h3>${isDone(w, 'GROUP') ? '' : `<div class="chips">${chip('groupoff', '', !!o.groupOff, t('group_off'))}</div>`}
         <span class="lbl">${t('group_focus_week')}</span><div class="chips">${OPT.focus.map(v => chip('groupfocus', `data-v="${v}"`, focus.includes(v), t('focus_' + v))).join('')}</div>`);
       break;
     }
-    case 'groupoff': { const o = weekOv(UI.groupW); o.groupOff = !o.groupOff; saveAll(); closeSheet(); rerender(); break; }
+    case 'groupoff': { const w = UI.groupW, o = weekOv(w);
+      if (w >= (Number.isInteger(S.grpFrom) ? S.grpFrom : Infinity)) { if (o.groupOff) groupBack(w); else groupCant(w); break; }   // v2.4: same as "Ik kan niet"
+      o.groupOff = !o.groupOff; saveAll(); closeSheet(); rerender(); break; }
+    case 'grpcant': groupCant(+el.dataset.w); break;
+    case 'grpback': groupBack(+el.dataset.w); break;
     case 'groupfocus': { const o = weekOv(UI.groupW); const f = [...(o.groupFocus || P.group.focus)]; const i = f.indexOf(el.dataset.v); if (i >= 0) f.splice(i, 1); else f.push(el.dataset.v); o.groupFocus = f; saveAll(); el.setAttribute('aria-pressed', String(i < 0)); rerender(); break; }
     case 'gotest': ev.preventDefault(); UI.testW = +el.dataset.w || UI.testW; UI.testOpen = true; if (location.hash === '#progress') rerender(); else location.hash = '#progress'; break;
     case 'acceptlvl': P.level = S.suggest; P.adj = {}; S.suggest = null; saveAll(); rerender(); break;
@@ -1242,6 +1287,10 @@ function checkBackup(o) {
   if (!Array.isArray(st.tests)) { st.tests = []; fixed++; }
   // v2.1: first week of the new builder, swaps kept per block, exercises stored with a completed session
   if (st.engFrom !== undefined && !(Number.isInteger(st.engFrom) && st.engFrom >= 1)) { delete st.engFrom; fixed++; }
+  // v2.4: first weeks of the new group rules / base-phase order; replacement day + type per week
+  ['grpFrom', 'prioFrom'].forEach(k => { if (st[k] !== undefined && !(Number.isInteger(st[k]) && st[k] >= 1)) { delete st[k]; fixed++; } });
+  Object.values(st.weekOv).forEach(o => { if (!o || typeof o !== 'object' || (o.mk === undefined && o.mkT === undefined)) return;
+    if (!(Number.isInteger(o.mk) && o.mk >= -1 && o.mk <= 6 && ['LEG', 'CORE', 'MOB'].includes(o.mkT))) { delete o.mk; delete o.mkT; fixed++; } });
   if (st.blkSwaps !== undefined && !(st.blkSwaps && typeof st.blkSwaps === 'object' && !Array.isArray(st.blkSwaps))) { st.blkSwaps = {}; fixed++; }
   st.logs.forEach(l => { if (l.ses !== undefined && !(l.ses && Array.isArray(l.ses.blocks))) { delete l.ses; fixed++; } });
   // v2.0.1: frozen weeks: keep the valid ones; a damaged week is dropped and simply follows the settings again
@@ -1310,10 +1359,10 @@ async function icuAutoPlan() {
   if (!P || !P.icuKey || !String(P.icuKey).trim() || P.icuPlanAuto === false || P.paused) return;
   const td = today(), cw = curWeek();
   if (S.icuAutoTry === td) return;                                   // max. one attempt per day
-  if (S.icuAutoAt && td - S.icuAutoAt < 7 && S.icuAutoWeek === cw) return;
+  if (!S.icuResend && S.icuAutoAt && td - S.icuAutoAt < 7 && S.icuAutoWeek === cw) return;   // v2.4: icuResend = once after the update
   S.icuAutoTry = td; saveAll();
   const r = await icuSend(4, true);
-  if (r && r.ok) { S.icuAutoAt = td; S.icuAutoWeek = cw; saveAll(); if (r.n || r.del) toast(t('icu_auto_plan_ok', { n: r.n })); }
+  if (r && r.ok) { S.icuAutoAt = td; S.icuAutoWeek = cw; delete S.icuResend; saveAll(); if (r.n || r.del) toast(t('icu_auto_plan_ok', { n: r.n })); }
   else if (r) toast(t('icu_auto_plan_err') + ' ' + r.err, true);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ACT.state === 'ok') icuAutoPlan(); });
