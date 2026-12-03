@@ -141,7 +141,10 @@ const I18N = {
     set_unsaved: 'Niet bewaarde wijzigingen', set_leave_q: 'Wijzigingen bewaren?', set_leave_lead: 'Je hebt instellingen gewijzigd maar nog niet bewaard.', set_leave_no: 'Niet bewaren',
     start_hint: 'Week 1 begint op maandag {d}.', start_hint_past: 'Week 1 begint op maandag {d}. Sessies vóór vandaag tellen niet mee.',
     prestart: 'Je plan start vandaag. De sessies van {days} vielen ervoor: ze staan op "Overgeslagen" en tellen niet mee.',
-    race_add_d: 'Voeg {d} toe', race_added: 'Wedstrijd toegevoegd.', and: 'en'
+    race_add_d: 'Voeg {d} toe', race_added: 'Wedstrijd toegevoegd.', and: 'en',
+    /* v2.3.2 */
+    plan_done: '{a} van {b} gedaan', rec_short: 'Herstel', lib_noeq: 'zonder materiaal', chart_one: 'Test week {n} · de grafiek verschijnt na je tweede test.',
+    round_rest: '{n} s tussen rondes', dn_dur_check: 'Klopt dit? Gepland was ±{n} min.', share_code_note: 'code voor de ranking van de coach'
   },
   en: {
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
@@ -274,7 +277,10 @@ const I18N = {
     set_unsaved: 'Unsaved changes', set_leave_q: 'Save your changes?', set_leave_lead: 'You changed settings but have not saved them yet.', set_leave_no: "Don't save",
     start_hint: 'Week 1 starts on Monday {d}.', start_hint_past: "Week 1 starts on Monday {d}. Sessions before today don't count.",
     prestart: 'Your plan starts today. The sessions on {days} came before that: they are marked "Skipped" and don\'t count.',
-    race_add_d: 'Add {d}', race_added: 'Race added.', and: 'and'
+    race_add_d: 'Add {d}', race_added: 'Race added.', and: 'and',
+    /* v2.3.2 */
+    plan_done: '{a} of {b} done', rec_short: 'Recovery', lib_noeq: 'no equipment', chart_one: 'Test week {n} · the chart appears after your second test.',
+    round_rest: '{n} s between rounds', dn_dur_check: 'Is this right? Planned was ~{n} min.', share_code_note: "code for the coach's ranking"
   }
 };
 

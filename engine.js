@@ -80,7 +80,11 @@ function allowed(e, ctx) {
 function makeCtx(p, travel) {
   return { eq: equipSet(p, travel), complaints: new Set(p.complaints || []), blocked: new Set(p.blocked || []), travel: !!travel };
 }
-function candidates(pat, ctx) { return EX.filter(e => e.pat === pat && !e.v21 && allowed(e.avoidV1 ? { ...e, avoid: e.avoidV1 } : e, ctx)); }   // v2.0.1 builder: library as it was (v2.1 additions excluded)
+/* v2.3.2 (coach E2, 02-12-2026): ACT/REC are built by the v2.0.1 builder; from the new builder's first week (and for routines,
+   which are done today) they use the current avoid lists, so a knee athlete gets no kneeling exercises there.
+   buildSession sets this only around those calls; everything else (history) keeps the v2.0.1 lists. */
+let AVOID_NOW = false;
+function candidates(pat, ctx) { return EX.filter(e => e.pat === pat && !e.v21 && allowed(e.avoidV1 && !AVOID_NOW ? { ...e, avoid: e.avoidV1 } : e, ctx)); }   // v2.0.1 builder: library as it was (v2.1 additions excluded)
 
 /* Pick one exercise for a slot spec at a target level. */
 function pickSlot(spec, level, ctx, used, rand) {
@@ -655,6 +659,9 @@ function sidePicks(type, ident, level, plan, ctx, mainIds) {
 }
 
 function buildSession(p, st, plan, slot, opts = {}) {
+  if ((slot.type === 'ACT' || slot.type === 'REC') && (engineFor(st, plan.w) === 2 || String(slot.key).startsWith('R-'))) {
+    AVOID_NOW = true; try { return buildSessionV1(p, st, plan, slot, opts); } finally { AVOID_NOW = false; }   // v2.3.2 E2
+  }
   if (engineFor(st, plan.w) === 1 || !['CORE', 'LEG', 'MOB'].includes(slot.type)) return buildSessionV1(p, st, plan, slot, opts);
   return buildSessionV2(p, st, plan, slot, opts);
 }

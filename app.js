@@ -1,7 +1,7 @@
 'use strict';
 /* DynamCore – user interface. Data: exercises.js, engine.js, i18n.js. Everything is stored on this phone only. */
 
-const VERSION = '2.3.1';
+const VERSION = '2.3.2';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -98,7 +98,8 @@ document.documentElement.lang = lang();
 const IC = {
   left: '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>',
   right: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
-  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>',
+  // v2.3.2: a real cog (the old icon with 8 rays looked like a sun / brightness)
+  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>',
   swap: '<svg viewBox="0 0 24 24"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',
@@ -255,6 +256,9 @@ function testForm(vals) {
 }
 
 /* ---------- week ---------- */
+/* v2.3.2 (coach D1): the test of this plan week is already filled in (e.g. in the wizard) → the "begin met de test" reminders
+   are not shown; the week stays a test week (planning unchanged) */
+function testDone(w) { const r = S.tests.find(x => x.w === w); return !!(r && levelFromTest(r)); }
 function isDone(w, key) { return S.logs.some(l => l.w === w && l.key === key); }
 function slotTitle(s) { return s.type === 'GROUP' ? `${t('type_GROUP')}${s.focus && s.focus.length ? ' · ' + s.focus.map(f => t('focus_' + f)).join(', ') : ''}` : t('type_' + s.type); }
 function vWeek() {
@@ -275,7 +279,7 @@ function vWeek() {
   if (cw < 1 && w === 1) html += `<div class="card"><p>${t('not_started', { d: DN.fmtY(startNum(P)) })}</p></div>`;
   if (S.suggest && S.suggest !== P.level) html += `<div class="card ok"><p>${t('suggest_level', { l: S.suggest, name: t('lvl_' + S.suggest) })}</p><div class="row"><button class="btn primary" data-act="acceptlvl">${t('accept')}</button><button class="btn quiet" data-act="declinelvl">${t('decline')}</button></div></div>`;
   const testSlot = plan.slots.find(s => s.test);
-  if (testSlot) html += `<div class="card"><p>${t('test_due', { d: dayName(testSlot.day, true) })} <a href="#progress" data-act="gotest" data-w="${w}">${t('go_test')}</a></p></div>`;
+  if (testSlot && !testDone(w)) html += `<div class="card"><p>${t('test_due', { d: dayName(testSlot.day, true) })} <a href="#progress" data-act="gotest" data-w="${w}">${t('go_test')}</a></p></div>`;
   if (plan.dropped) html += `<div class="card warnc"><p>${t('dropped_warn', { n: plan.dropped })}</p></div>`;
   // days
   let rows = '';
@@ -418,9 +422,9 @@ function vSession() {
     ${durs.length ? `<div class="chips">${durs.map(d => chip('dur', `data-v="${d}"`, d === ses.dur, `${d} ${t('min')}`)).join('')}</div>` : ''}</section>`;
   if (ses.logged) html += `<p class="small muted">${t('logged_note')}</p>`;
   else if (ses.wph && !r.routine) html += `<div class="card wph"><p><b>${t('wph_' + ses.wph)}</b> ${t('wph_' + ses.wph + '_d')}</p></div>`;
-  if (ses.test) html += `<div class="card"><p><b>${t('with_test')}</b> <a href="#progress" data-act="gotest" data-w="${plan.w}">${t('go_test')}</a></p></div>`;
+  if (ses.test && !testDone(plan.w)) html += `<div class="card"><p><b>${t('with_test')}</b> <a href="#progress" data-act="gotest" data-w="${plan.w}">${t('go_test')}</a></p></div>`;
   if (ses.travel) html += `<p class="small muted">${t('travel_on')}</p>`;
-  html += ses.blocks.map(b => `<section class="blk"><div class="bh"><span>${t('blk_' + b.k)}</span>${b.rounds > 1 || b.rest ? `<span class="muted">${b.rounds > 1 ? t('rounds', { n: b.rounds }) : ''}${b.rest ? ' · ' + t('rest_s', { n: b.rest }) : ''}</span>` : ''}</div>
+  html += ses.blocks.map(b => `<section class="blk"><div class="bh"><span>${t('blk_' + b.k)}</span>${b.rounds > 1 || b.rest ? `<span class="muted">${restLine(b, ' · ')}</span>` : ''}</div>
     <ol class="ex">${b.items.map(i => `<li><button class="exr" data-act="exinfo" data-id="${i.id}"><span class="n">${esc(exName(i.id))}${i.cue ? `<small class="cue">${esc(t(i.cue))}</small>` : ''}</span><span class="dose">${fmtDose(i.dose)}</span></button>${r.routine || ses.logged ? '' : `<button class="iconbtn sm" data-act="swapsheet" data-id="${i.id}" data-orig="${i.orig}" aria-label="${t('swap')}">${IC.swap}</button>`}</li>`).join('')}</ol></section>`).join('');
   const done = !r.routine && isDone(plan.w, slot.key);
   // v2.2: Start stays visible at the bottom of the screen (sticky above the tab bar); the Intervals.icu text is folded
@@ -430,13 +434,21 @@ function vSession() {
     <details class="card icuc"><summary>${t('icu_copy_sum')}</summary><p class="small muted">${P.icuKey ? t('icu_send_note') : t('intervals_note')}</p><div class="row"><button class="btn ghost" data-act="copyint">${t('copy_intervals')}</button><span class="msg" id="cmsg"></span></div><pre class="itxt" id="itxt">${esc(intervalsText(r))}</pre></details>`;
   return html;
 }
+/* v2.3.2: "3 rondes · 60 s rust · 90 s tussen rondes" – guided mode rests roundRest after the last exercise of a round */
+function restLine(b, sep) {
+  const p = [];
+  if (b.rounds > 1) p.push(t('rounds', { n: b.rounds }));
+  if (b.rest) p.push(t('rest_s', { n: b.rest }));
+  if (b.rest && b.rounds > 1 && b.roundRest && b.roundRest !== b.rest) p.push(t('round_rest', { n: b.roundRest }));
+  return p.join(sep);
+}
 function intervalsText(r) {
   const { ses, plan, slot } = r, L = [];
   L.push(`DynamCore – ${t('type_' + ses.type)}${r.routine ? '' : ` | ${t('week_n', { n: plan.w })} ${dayName(slot.day)}`} | ${t('est', { n: ses.est })} | RPE ${RPE_TARGET[ses.type]}`);
   if (ses.ident) L.push(`${t('ident_' + ses.type + '_' + ses.ident)}${ses.wph ? ' · ' + t('wph_' + ses.wph) : ''}`);
   const eqs = sessionEquip(P, ses); L.push(`${t('equipment')}: ${eqs.length ? eqs.map(x => t('eq_' + x)).join(', ') : t('eq_nothing')}`);
   ses.blocks.forEach(b => {
-    L.push(`${t('blk_' + b.k)}${b.rounds > 1 ? ' – ' + t('rounds', { n: b.rounds }) : ''}${b.rest ? ', ' + t('rest_s', { n: b.rest }) : ''}:`);
+    L.push(`${t('blk_' + b.k)}${b.rounds > 1 || b.rest ? ' – ' + restLine(b, ', ') : ''}:`);
     b.items.forEach(i => L.push(`• ${exName(i.id)}  ${fmtDose(i.dose)}${i.cue ? ' (' + t(i.cue) + ')' : ''}`));
   });
   L.push(lang() === 'nl' ? 'Na de sessie: RPE (1–10) + opmerking.' : 'After the session: RPE (1–10) + remark.');
@@ -451,9 +463,13 @@ function vPlan() {
   let rows = '';
   for (let w = Math.max(1, cw - 1); w < cw + 12; w++) {
     const pl = weekPlan(P, S, w);
+    // v2.3.2: the recovery toggle is a small on/off switch ("Herstel"); the row says "Herstelweek" only when it is one;
+    // current and past weeks show "a van b gedaan" (b = sessions not skipped)
+    const need = pl.slots.filter(s => !s.skipped), nd = need.filter(s => isDone(w, s.key)).length;
+    const st = w <= cw && need.length ? `<small class="wst${nd === need.length ? ' ok' : ''}">${t('plan_done', { a: nd, b: need.length })}</small>` : '';
     rows += `<div class="pw${w === cw ? ' cur' : ''}${pl.rec ? ' rec' : ''}"><button class="pwn" data-act="gow" data-w="${w}"><b>${w}</b><small>${DN.fmt(pl.monday)}</small></button>
-      <div class="pwm"><span class="pill ph-${pl.phase}">${t('phase_' + pl.phase)}</span><div class="pws">${pl.slots.map(s => `<span class="sc${isDone(w, s.key) ? ' done' : ''}${s.skipped ? ' skip' : ''}" style="--tc:${typeColor(s.type)}">${dayName(s.day)} · ${t('typeS_' + s.type)}${s.test ? ' + T' : ''}</span>`).join('')}</div></div>
-      <button class="chip sm" data-act="togrec" data-w="${w}" aria-pressed="${pl.rec}" title="${t('toggle_rec')}">${t('recovery_week').split(' ')[0]}</button></div>`;
+      <div class="pwm"><div class="pwh"><span class="pill ph-${pl.phase}">${t('phase_' + pl.phase)}</span>${pl.rec ? `<small class="muted">· ${pl.phase === 'race' ? t('rec_race') : t('recovery_week')}</small>` : ''}</div><div class="pws">${pl.slots.map(s => `<span class="sc${isDone(w, s.key) ? ' done' : ''}${s.skipped ? ' skip' : ''}" style="--tc:${typeColor(s.type)}">${dayName(s.day)} · ${t('typeS_' + s.type)}${s.test ? ' + T' : ''}</span>`).join('')}</div>${st}</div>
+      <button class="recsw" data-act="togrec" data-w="${w}" aria-pressed="${pl.rec}" aria-label="${t('toggle_rec')} · ${t('week_n', { n: w })}"><span class="tog"><i></i></span><small>${t('rec_short')}</small></button></div>`;
   }
   html += `<section class="plist">${rows}</section>
     <section class="card"><h3>${t('intervals_hdr')}</h3>${P.icuKey ? `<div class="row"><button class="btn primary" data-act="icusend">${t('icu_send')}</button></div><p class="msg" id="icumsg" aria-live="polite"></p><p class="small muted">${t('icu_send_note')}</p>` : `<p class="small muted">${t('icu_setup')}</p><button class="btn ghost" data-act="go" data-to="settings">${t('settings')}</button>`}</section>
@@ -498,17 +514,31 @@ function testChart(k) {
   const pts = series.map(([sd]) => recs.map(r => [r.w, testVal(r, k, sd)]).filter(p => p[1] != null));
   const vals = pts.flat().map(p => p[1]);
   if (!vals.length) return `<p class="small muted">${t('chart_empty')}</p>`;
-  const W = 320, H = 150, Lm = 36, Rm = 12, T = 16, B = 24;
+  const num = v => String(v).replace('.', ',');   // comma decimal in both languages
+  const unit = f.unit === 'reps' ? t('reps') : f.unit;
+  // v2.3.2: one test week → the numbers instead of a chart with a single dot
+  const tw = [...new Set(pts.flat().map(p => p[0]))];
+  if (tw.length < 2) {
+    const tiles = series.map(([sd], si) => pts[si].length ? `<div class="ttile"><small>${sd ? t(sd === 'L' ? 'left' : 'right') : t('week_n', { n: tw[0] })}</small><b>${num(pts[si][0][1])}</b> <span>${unit}</span></div>` : '').join('');
+    return `<div class="ttiles">${tiles}</div><p class="small muted">${t('chart_one', { n: tw[0] })}</p>`;
+  }
+  const W = 320, H = 150, Lm = 36, Rm = 12, T = 16, B = 24, Pd = 14;
   const ws = recs.map(r => r.w); const w0 = Math.min(...ws), w1 = Math.max(...ws, w0 + 1);
-  let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals); if (hi === lo) hi = lo + 1; const pad = (hi - lo) * 0.18; hi += pad; if (lo < 0) lo -= pad;
-  const x = w => Lm + (w - w0) / (w1 - w0) * (W - Lm - Rm), y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  let g = [lo, (lo + hi) / 2, hi].map(v => Math.round(v)).map(v => `<line x1="${Lm}" x2="${W - Rm}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${Lm - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${v}</text>`).join('');
-  g += [...new Set(ws)].map(w => `<text x="${x(w)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--muted)">${lang() === 'nl' ? 'wk' : 'wk'} ${w}</text>`).join('');
+  // v2.3.2: round axis steps (1/2/5 × 10ⁿ), points kept inside the frame, value labels only on the latest test
+  const lo0 = Math.min(0, ...vals), hi0 = Math.max(0, ...vals), raw = Math.max(1, (hi0 - lo0) / 2);
+  const mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 5, 10].map(m => m * mag).find(s => s >= raw);
+  const lo = Math.floor(lo0 / step) * step, hi = Math.ceil(hi0 / step) * step + (Math.ceil(hi0 / step) * step - hi0 < step * 0.15 ? step : 0);
+  const ticks = []; for (let v = lo; v <= hi + 1e-9; v += step) ticks.push(Math.round(v * 10) / 10);
+  const x = w => Lm + Pd + (w - w0) / (w1 - w0) * (W - Lm - Rm - 2 * Pd), y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  let g = ticks.map(v => `<line x1="${Lm}" x2="${W - Rm}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${Lm - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${num(v)}</text>`).join('');
+  g += [...new Set(ws)].map(w => `<text x="${x(w)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--muted)">wk ${w}</text>`).join('');
   pts.forEach((ps, si) => {
     const col = series[si][1];
     if (ps.length > 1) g += `<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${ps.map(p => `${x(p[0])},${y(p[1])}`).join(' ')}"/>`;
-    ps.forEach(p => { const other = pts[1 - si] && pts[1 - si].find(q => q[0] === p[0]); const above = !other || p[1] > other[1] || (p[1] === other[1] && si === 0);
-      g += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="${col}"/><text x="${x(p[0])}" y="${y(p[1]) + (above ? -8 : 16)}" text-anchor="middle" font-size="11" font-weight="600" fill="${col}">${p[1]}</text>`; });
+    ps.forEach((p, pi) => { g += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="${col}"/>`;
+      if (pi !== ps.length - 1) return;
+      const other = pts[1 - si] && pts[1 - si].find(q => q[0] === p[0]); const above = !other || p[1] > other[1] || (p[1] === other[1] && si === 0);
+      g += `<text x="${x(p[0])}" y="${y(p[1]) + (above ? -8 : 16)}" text-anchor="middle" font-size="11" font-weight="600" fill="${col}">${num(p[1])}</text>`; });
   });
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${k}">${g}</svg>${f.lr ? `<div class="legend"><span><i style="background:var(--accent)"></i>${t('left')}</span><span><i style="background:var(--t-LEG)"></i>${t('right')}</span></div>` : ''}`;
 }
@@ -518,7 +548,15 @@ function libList() {
   const q = UI.libQ.trim().toLowerCase(), ctx = makeCtx({ ...P, complaints: [], blocked: [] }, false);
   const list = EX.filter(e => !e.hidden && (UI.libCat === 'all' || CAT_OF(e.pat) === UI.libCat) && (!UI.libMine || !e.eq.length || e.eq.some(x => ctx.eq.has(x)))
     && (!q || `${e.id} ${e.n.nl} ${e.n.en} ${e.why[lang()]}`.toLowerCase().includes(q)));
-  return list.length ? list.map(e => `<div class="card">${exCard(e, true)}</div>`).join('') : `<p class="muted">${t('lib_empty')}</p>`;
+  return list.length ? list.map(libRow).join('') : `<p class="muted">${t('lib_empty')}</p>`;
+}
+/* v2.3.2: the library is a compact list (still thumbnail, name, level, category · equipment; "Niet bij" only when it matches
+   the athlete's own complaints). Tapping a row opens the same exercise sheet as in a session (moving figure, cues, fault, …). */
+function libRow(e) {
+  const L = lang(), warn = e.avoid.filter(a => (P.complaints || []).includes(a));
+  return `<button class="lrow" data-act="exinfo" data-id="${e.id}">${ANIMV.has(e.id) ? `<span class="lth">${ANIMV.svg(e.id, 'still', { tight: true })}</span>` : '<span class="lth"></span>'}
+    <span class="lrt"><span><b>${esc(e.n[L])}</b>${lvlDots(e.lvl)}</span><small>${t('cat_' + CAT_OF(e.pat))} · ${e.eq.length ? e.eq.map(x => t('eq_' + x)).join(' / ') : t('lib_noeq')}</small>${warn.length ? `<small class="warn">${t('not_with')}: ${warn.map(a => t('cmp_' + a)).join(', ')}</small>` : ''}</span>
+    <span class="lch" aria-hidden="true">${IC.right}</span></button>`;
 }
 /* v2.2: in the library the figure is a still (saves battery while scrolling); tapping it plays the movement.
    The YouTube search link is gone (coach 20-11-2026: leaves the app and needs internet). */

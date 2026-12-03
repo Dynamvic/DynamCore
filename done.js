@@ -30,7 +30,7 @@ function openDone(ctx) {
         <label class="dnchg">${t('dn_change')}<input type="date" id="dn-date" value="${DN.iso(day)}" max="${DN.iso(td)}" aria-labelledby="dn-dl"></label></div></div>
       <div class="fld"><span class="lbl">${t('dn_rpe')}</span><small class="muted">${t('rpe_hint', { r: RPE_TARGET[ctx.type] || '' })}</small>
         <div class="rpe">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => `<button class="rpeb" data-act="dnrpe" data-v="${i}" aria-pressed="${rpe === i}"><b>${i}</b><small>${t('rpe_labels')[i]}</small></button>`).join('')}</div></div>
-      <label class="fld"><span class="lbl">${t('dn_dur')}</span><input id="dn-dur" inputmode="numeric" value="${dur}"></label>
+      <label class="fld"><span class="lbl">${t('dn_dur')}</span><input id="dn-dur" inputmode="numeric" value="${dur}"><small class="warn" id="dn-durhint"${durOff(dur, ctx.est) ? '' : ' hidden'}>${t('dn_dur_check', { n: ctx.est || '' })}</small></label>
       <label class="fld"><span class="lbl">${t('dn_note')}</span><textarea id="dn-note" class="note" placeholder="${t('dn_note_ph')}">${esc(log && log.note || '')}</textarea></label>
       ${linked}
       <div class="sheetact">${ctx.finished ? `<div id="dn-unsaved" class="dnwarn" hidden><p class="msg bad">${t('dn_unsaved')}</p><button class="btn quiet" data-act="dndiscard">${t('dn_discard')}</button></div>` : ''}<p class="msg" id="dn-msg" aria-live="polite"></p><div class="row"><button class="btn big" data-act="dnsave" data-send="${hasKey && P.icuAuto ? 1 : 0}">${hasKey && P.icuAuto ? t('dn_save_send') : t('dn_save')}</button>
@@ -45,6 +45,9 @@ function doneGuard() {
   const box = $('#dn-unsaved'); if (box) { box.hidden = false; box.scrollIntoView({ block: 'nearest' }); }
   return true;
 }
+/* v2.3.2: a duration far from the plan (less than half, more than double) gets a hint "Klopt dit?" – saving is never blocked */
+function durOff(dur, est) { const d = parseInt(dur, 10); return !!(est && d > 0 && (d < est / 2 || d > est * 2)); }
+document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'dn-dur') { const h = $('#dn-durhint'); if (h) h.hidden = !durOff(ev.target.value, UI.doneCtx && UI.doneCtx.est); } });
 document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'dn-date') { const o = $('#dn-dtxt'); if (o && ev.target.value) o.textContent = DN.fmtY(DN.parse(ev.target.value)); } });
 async function saveDone(send) {
   const c = UI.doneCtx, m = $('#dn-msg');

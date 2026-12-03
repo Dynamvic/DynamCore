@@ -253,6 +253,15 @@ p.ok{color:var(--ok);display:flex;gap:6px;justify-content:center;align-items:cen
 .sc{font-size:12px;padding:2px 7px;border-radius:7px;border:1px solid var(--tc);color:var(--tc)}
 .sc.done{background:var(--tc);color:var(--surface)}
 .sc.skip{opacity:.4;text-decoration:line-through}
+/* v2.3.2: recovery on/off switch, phase line, week status */
+.pwh{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.pwh small{font-size:12px}
+.wst{font-size:12.5px;color:var(--muted)}.wst.ok{color:var(--ok);font-weight:600}
+.recsw{display:grid;justify-items:center;gap:3px;min-width:52px;min-height:44px;padding:4px 2px;border:0;background:none;color:var(--muted);font-size:11.5px}
+.recsw .tog{width:44px;height:26px;border-radius:13px;background:var(--line);position:relative;transition:background .15s}
+.recsw .tog i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .15s}
+.recsw[aria-pressed="true"] .tog{background:var(--fg)}.recsw[aria-pressed="true"] .tog i{left:21px}
+.recsw[aria-pressed="true"] small{color:var(--fg);font-weight:600}
+@media (prefers-reduced-motion:reduce){.recsw .tog,.recsw .tog i{transition:none}}
 
 /* routines */
 .rts{display:grid;gap:10px}
@@ -272,6 +281,9 @@ p.ok{color:var(--ok);display:flex;gap:6px;justify-content:center;align-items:cen
 .swb{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-size:16px}
 .swb.on{background:var(--bad);color:#fff;border-color:var(--bad)}
 .chart{width:100%;height:auto;display:block}
+/* v2.3.2: one test → number tiles */
+.ttiles{display:flex;gap:8px}.ttile{flex:1;background:var(--soft);border-radius:10px;padding:8px 10px}
+.ttile small{display:block;color:var(--muted);font-size:12.5px}.ttile b{font-family:var(--display);font-size:22px}.ttile span{color:var(--muted);font-size:13.5px}
 .legend{display:flex;gap:14px;font-size:13.5px;color:var(--muted)}
 .legend i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
 .wbars{display:flex;gap:8px;align-items:flex-end}
@@ -283,7 +295,14 @@ p.ok{color:var(--ok);display:flex;gap:6px;justify-content:center;align-items:cen
 .logs li{display:grid;grid-template-columns:60px 1fr auto;gap:8px;border-bottom:1px solid var(--line);padding:4px 0}
 
 /* library */
-.lib{display:grid;gap:10px}
+.lib{display:grid;gap:6px}
+/* v2.3.2: compact library rows; tap opens the exercise sheet */
+.lrow{display:grid;grid-template-columns:72px minmax(0,1fr) 20px;gap:12px;align-items:center;width:100%;min-height:76px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px;color:var(--fg)}
+.lth{width:72px;height:56px;border-radius:8px;background:var(--soft);display:grid;place-items:center;overflow:hidden}
+.lth svg{width:100%;height:100%}
+.lrt{display:grid;gap:1px;min-width:0}.lrt b{font-size:16px;font-weight:600}.lrt .dots{margin-left:6px}
+.lrt small{font-size:13px;color:var(--muted)}.lrt small.warn{color:var(--warn);font-weight:600}
+.lch{color:var(--muted)}.lch svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
 .exc{display:grid;gap:6px}
 svg.anim{width:100%;height:auto;max-height:190px;display:block;background:var(--soft);border-radius:12px;stroke:none;fill:none}
 .animbtn{position:relative;display:block;width:100%;padding:0;border:0;background:none;border-radius:12px}
