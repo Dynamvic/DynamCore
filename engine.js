@@ -732,6 +732,32 @@ function sidePicks(type, ident, level, plan, ctx, mainIds) {
   return { wu, cd };
 }
 
+/* v2.5.0 (coach 16-12-2026): morning stretch – a 5-minute routine without any equipment (no chair, wall or towel either).
+   Five fixed places in a fixed order (spine, upper back or neck, hips, back of the legs and glutes, wake-up); in places 2–5
+   another exercise every day, so the same combination returns after 12 days. Only the date decides, so reopening the app
+   shows the same routine. Everything is timed: the guided mode runs by itself. Complaints, "never show again" and the level
+   (M18 from level 2) are respected; a place without a suitable exercise takes one from another place. Doses: first estimate. */
+const MORNING = [
+  ['M01:t50'],
+  ['M02:t25s', 'C31:t50', 'M03:t25s', 'M15:t25s'],
+  ['M06:t50', 'M04:t25s', 'M05:t25s'],
+  ['M09:t25s', 'M11:t50', 'M08:t25s', 'M18:t25s'],
+  ['H01:t50', 'C02:t25s', 'S01:t25s']
+].map(l => l.map(x => { const [id, d] = x.split(':'); return { id, d }; }));
+function buildMorning(p, dayNum) {
+  const ctx = makeCtx(p, true), lvl = +p.level || 1, used = new Set();
+  const ok = x => EXMAP[x.id] && !EXMAP[x.id].hidden && EXMAP[x.id].lvl <= Math.max(1, lvl) && allowed(EXMAP[x.id], ctx);
+  const items = MORNING.map(list => {
+    let pool = list.filter(ok);
+    if (!pool.length) pool = MORNING.flat().filter(x => ok(x) && !used.has(x.id));
+    if (!pool.length) return null;
+    const x = pool[((dayNum % pool.length) + pool.length) % pool.length]; used.add(x.id);
+    return { id: x.id, orig: x.id, pat: EXMAP[x.id].pat, dose: parseDose(x.d) };
+  }).filter(Boolean);
+  /* est: the guided mode needs 275–295 s incl. 5 s per change (finish() counts longer changes for exercises in reps) */
+  return { type: 'MORN', dur: 5, style: 'recovery', level: lvl, blocks: [{ k: 'mob', rounds: 1, rest: 0, items }], key: 'R-MORN', test: false, travel: false, est: 5 };
+}
+
 function buildSession(p, st, plan, slot, opts = {}) {
   if ((slot.type === 'ACT' || slot.type === 'REC') && (engineFor(st, plan.w) === 2 || String(slot.key).startsWith('R-'))) {
     AVOID_NOW = true; try { return buildSessionV1(p, st, plan, slot, opts); } finally { AVOID_NOW = false; }   // v2.3.2 E2

@@ -12,7 +12,7 @@ const I18N = {
     blk_wu: 'Opwarming', blk_main: 'Kern', blk_cd: 'Afkoelen', blk_roll: 'Losrollen', blk_mob: 'Mobiliteit', blk_stab: 'Stabiliteit', blk_act: 'Activatie', blk_rec: 'Herstel',
     eq_roller: 'Foamroller', eq_ball: 'Tennis-/lacrossebal', eq_miniband: 'Minibands', eq_band: 'Lange weerstandsband', eq_db: 'Dumbbells', eq_kb: 'Kettlebell', eq_swiss: 'Fitbal', eq_bench: 'Bank / step', eq_gym: 'Volledige fitness',
     eq_none_note: 'Een mat, handdoek, stoel en deur heb je altijd nodig en zijn standaard voorzien.',
-    cmp_back: 'Gevoelige onderrug', cmp_knee: 'Kniepijn', cmp_shoulder: 'Schouder', cmp_neck: 'Nek', cmp_hip: 'Heup / lies',
+    cmp_back: 'Gevoelige onderrug', cmp_knee: 'Kniepijn', cmp_shoulder: 'Schouder', cmp_elbow: 'Elleboog',cmp_neck: 'Nek', cmp_hip: 'Heup / lies',
     rider_road: 'Weg / granfondo', rider_crit: 'Criterium', rider_gravel: 'Gravel', rider_mtb: 'MTB', rider_tri: 'Triatlon',
     focus_strength: 'Kracht', focus_legs: 'Benen', focus_core: 'Romp', focus_mobility: 'Mobiliteit', focus_back: 'Rug',
     cat_all: 'Alles', cat_core: 'Romp', cat_hips: 'Heupen', cat_legs: 'Benen', cat_upper: 'Bovenlijf', cat_stab: 'Stabiliteit', cat_mob: 'Mobiliteit', cat_roll: 'Losrollen', cat_power: 'Power',
@@ -162,7 +162,7 @@ const I18N = {
     blk_wu: 'Warm-up', blk_main: 'Main set', blk_cd: 'Cool-down', blk_roll: 'Release', blk_mob: 'Mobility', blk_stab: 'Stability', blk_act: 'Activation', blk_rec: 'Recovery',
     eq_roller: 'Foam roller', eq_ball: 'Tennis/lacrosse ball', eq_miniband: 'Mini bands', eq_band: 'Long resistance band', eq_db: 'Dumbbells', eq_kb: 'Kettlebell', eq_swiss: 'Stability ball', eq_bench: 'Bench / step', eq_gym: 'Full gym',
     eq_none_note: 'A mat, towel, chair and door are always assumed.',
-    cmp_back: 'Sensitive lower back', cmp_knee: 'Knee pain', cmp_shoulder: 'Shoulder', cmp_neck: 'Neck', cmp_hip: 'Hip / groin',
+    cmp_back: 'Sensitive lower back', cmp_knee: 'Knee pain', cmp_shoulder: 'Shoulder', cmp_elbow: 'Elbow',cmp_neck: 'Neck', cmp_hip: 'Hip / groin',
     rider_road: 'Road / gran fondo', rider_crit: 'Criterium', rider_gravel: 'Gravel', rider_mtb: 'MTB', rider_tri: 'Triathlon',
     focus_strength: 'Strength', focus_legs: 'Legs', focus_core: 'Core', focus_mobility: 'Mobility', focus_back: 'Back',
     cat_all: 'All', cat_core: 'Core', cat_hips: 'Hips', cat_legs: 'Legs', cat_upper: 'Upper body', cat_stab: 'Stability', cat_mob: 'Mobility', cat_roll: 'Release', cat_power: 'Power',
@@ -308,7 +308,13 @@ Object.assign(I18N.nl, {
   rec_race: 'Telt als herstelweek',
   bk_key_title: 'Intervals.icu-sleutel meenemen?',
   bk_key_q: 'Met je Intervals.icu-sleutel kan iemand je Intervals.icu-account lezen en aanpassen. Neem hem alleen mee als de back-up voor jezelf is, bv. voor een nieuwe telefoon. Zonder sleutel blijft de sleutel op deze telefoon gewoon werken.',
-  bk_key_no: 'Zonder sleutel (aangeraden)', bk_key_yes: 'Met sleutel (alleen voor mezelf)'
+  bk_key_no: 'Zonder sleutel (aangeraden)', bk_key_yes: 'Met sleutel (alleen voor mezelf)',
+  /* v2.5.0: morning stretch, update bar, copy of the data before an update */
+  type_MORN: 'Ochtendstretch', typeS_MORN: 'Ochtend', r_morn_d: '5 minuten om je dag fris te starten, zonder materiaal. Elke dag een andere combinatie.',
+  morn_note: 'Alles gaat op tijd: leg je telefoon neer en volg de stem en de beelden. Morgen krijg je andere oefeningen.',
+  morn_done_today: 'Vandaag gedaan', morn_week: 'deze week {n}×', morn_fin: 'Ochtendstretch gedaan. Fijne dag!', morn_undone: 'Ochtendstretch van vandaag weggehaald.',
+  upd_backup: 'Eerst back-up', upd_later: 'Later', upd_later_d: 'Goed. De nieuwe versie laadt vanzelf als je de app de volgende keer opent.', upd_bk_ok: 'Back-up gemaakt. Klaar om te laden.',
+  upd_copy: 'Gegevens van vóór de update van {d} terugzetten{v}', upd_copy_q: 'Zeker? Tik nog eens om terug te zetten'
 });
 Object.assign(I18N.en, {
   rs_q_title: 'Restore back-up?',
@@ -323,5 +329,11 @@ Object.assign(I18N.en, {
   rec_race: 'Counts as recovery week',
   bk_key_title: 'Include your Intervals.icu key?',
   bk_key_q: 'With your Intervals.icu key someone can read and change your Intervals.icu account. Only include it if the back-up is for yourself, e.g. for a new phone. Without the key, the key on this phone keeps working.',
-  bk_key_no: 'Without key (recommended)', bk_key_yes: 'With key (only for myself)'
+  bk_key_no: 'Without key (recommended)', bk_key_yes: 'With key (only for myself)',
+  /* v2.5.0 */
+  type_MORN: 'Morning stretch', typeS_MORN: 'Morning', r_morn_d: '5 minutes to start your day fresh, no equipment. A different combination every day.',
+  morn_note: 'Everything runs on time: put your phone down and follow the voice and the pictures. Tomorrow you get other exercises.',
+  morn_done_today: 'Done today', morn_week: '{n}× this week', morn_fin: 'Morning stretch done. Have a good day!', morn_undone: "Today's morning stretch removed.",
+  upd_backup: 'Back-up first', upd_later: 'Later', upd_later_d: 'Fine. The new version loads by itself the next time you open the app.', upd_bk_ok: 'Back-up made. Ready to load.',
+  upd_copy: 'Put back the data from before the update of {d}{v}', upd_copy_q: 'Sure? Tap again to put it back'
 });

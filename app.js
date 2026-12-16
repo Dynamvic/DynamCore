@@ -1,7 +1,7 @@
 'use strict';
 /* DynamCore – user interface. Data: exercises.js, engine.js, i18n.js. Everything is stored on this phone only. */
 
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -39,6 +39,7 @@ function migrateData() {
   if (!S.weekSnap || typeof S.weekSnap !== 'object' || Array.isArray(S.weekSnap)) S.weekSnap = {};
   if (P && !Array.isArray(P.pauses)) P.pauses = [];
   if (!S.blkSwaps || typeof S.blkSwaps !== 'object' || Array.isArray(S.blkSwaps)) S.blkSwaps = {};
+  if (!Array.isArray(S.morn)) S.morn = [];   // v2.5.0: days with a morning stretch
   if (!P || !P.start) { S.dataV = 5; if (!Number.isFinite(S.engFrom)) S.engFrom = 1; if (!Number.isInteger(S.grpFrom)) S.grpFrom = 1; if (!Number.isInteger(S.prioFrom)) S.prioFrom = 1; return; }
   repairSnaps(S, isDone);
   if (P.paused != null) { const wp = planWeekOf(P, P.paused); Object.keys(S.weekSnap).forEach(k => { if (+k > wp) delete S.weekSnap[k]; }); }
@@ -153,7 +154,7 @@ function defaultProfile() {
 }
 const OPT = {
   rider: ['road', 'crit', 'gravel', 'mtb', 'tri'],
-  complaints: ['back', 'knee', 'shoulder', 'neck', 'hip'],
+  complaints: ['back', 'knee', 'shoulder', 'elbow', 'neck', 'hip'],
   eq: ['roller', 'ball', 'miniband', 'band', 'db', 'kb', 'swiss', 'bench', 'gym'],
   focus: ['strength', 'legs', 'core', 'mobility', 'back']
 };
@@ -409,6 +410,7 @@ function resolveSession() {
   if (c.routine) {
     const w = Math.max(1, curWeek());
     const plan = weekPlan(P, S, w);
+    if (c.routine === 'MORN') return { plan, slot: { type: 'MORN', key: 'R-MORN', idx: 7 }, ses: buildMorning(P, today()), routine: 'MORN' };   // v2.5.0
     const type = c.routine === 'TRAVEL' ? 'CORE' : c.routine === 'EXTRA' ? c.type : c.routine;
     const slot = { type, key: 'R-' + c.routine, idx: 7 };
     const p2 = c.routine === 'EXTRA' ? plan : { ...plan, rec: false };
@@ -422,8 +424,30 @@ function resolveSession() {
   if (log && log.ses) ses = unpackSes(log.ses, ses) || ses;
   return { plan, slot, ses, routine: null };
 }
+/* v2.5.0: morning stretch (coach 16-12-2026). Done = one tap (or the end of the guided mode), no RPE. It is kept as a list of
+   days (S.morn), not as a session in S.logs, so it never counts in the week, streak, challenges, share card, load or
+   Intervals.icu. */
+const mornToday = () => Array.isArray(S.morn) && S.morn.includes(today());
+const mornWeek = () => { const m = DN.monday(today()); return new Set((S.morn || []).filter(d => d >= m && d <= today())).size; };
+function mornSet(on) {
+  const td = today(); S.morn = (Array.isArray(S.morn) ? S.morn : []).filter(d => d !== td);
+  if (on) S.morn.push(td);
+  S.morn = S.morn.slice(-400); saveAll();
+}
+function vMorning(r) {
+  const done = mornToday(), b = r.ses.blocks[0];
+  return topbar(t('type_MORN'), { back: true, gear: false }) + `<section class="sesshead" style="--tc:${typeColor('MORN')}">
+    <span class="tk">${t('tab_routines')} · ${dayName(DN.dow(today()), true)} ${DN.fmt(today())}</span>
+    <div class="meta"><b>${t('est', { n: r.ses.est })}</b> · ${t('lib_noeq')}</div></section>
+    <p class="small muted">${t('morn_note')}</p>
+    <section class="blk"><ol class="ex one">${b.items.map(i => `<li><button class="exr" data-act="exinfo" data-id="${i.id}"><span class="n">${esc(exName(i.id))}</span><span class="dose">${fmtDose(i.dose)}</span></button></li>`).join('')}</ol></section>
+    ${done ? `<p class="ok">${IC.check} ${t('morn_done_today')}</p>` : ''}
+    <div class="stickbar"><button class="btn wide big" data-act="guided">${IC.play}<span>${t('start_guided')}</span></button></div>
+    <div class="stick"><button class="btn quiet wide" data-act="morndone">${done ? t('undo_done') : t('mark_done')}</button></div>`;
+}
 function vSession() {
   const r = resolveSession(); if (!r) { location.hash = '#week'; return ''; }
+  if (r.routine === 'MORN') return vMorning(r);
   const { plan, slot, ses } = r;
   const title = r.routine === 'TRAVEL' ? t('r_travel') : t('type_' + ses.type);
   let html = topbar(title, { back: true, gear: false });
@@ -494,7 +518,9 @@ function vPlan() {
 /* ---------- routines ---------- */
 function vRoutines() {
   const card = (k, title, d, extra = '') => `<div class="card rt"><div><h3>${title}</h3><p class="small muted">${d}</p>${extra}</div><button class="btn" data-act="routine" data-r="${k}">${t('start')}</button></div>`;
+  const mw = mornWeek(), mornX = mw ? `<p class="small${mornToday() ? ' mornok' : ' muted'}">${mornToday() ? IC.check + ' ' + t('morn_done_today') + ' · ' : ''}${t('morn_week', { n: mw })}</p>` : '';
   return topbar(t('routines_title')) + `<section class="rts">
+    ${card('MORN', t('type_MORN'), t('r_morn_d'), mornX)}
     ${card('ACT', t('r_act'), t('r_act_d'))}${card('REC', t('r_rec'), t('r_rec_d'))}${card('TRAVEL', t('r_travel'), t('r_travel_d'))}
     ${card('EXTRA', t('r_extra'), t('r_extra_d'), `<div class="chips">${['CORE', 'LEG', 'MOB'].map(x => chip('extratype', `data-v="${x}"`, UI.extraType === x, t('type_' + x))).join('')}</div>`)}
     <div class="card rt"><div><h3>${t('r_test')}</h3><p class="small muted">${t('r_test_d')}</p></div><button class="btn ghost" data-act="go" data-to="progress">${t('go_test')}</button></div></section>`;
@@ -632,11 +658,16 @@ function vSettings() {
     + sec(t('backup'), `<p class="small muted">${t('backup_note')}</p>${S.lastBackup ? `<p class="small muted">${t('bk_last', { d: DN.fmtY(S.lastBackup) })}</p>` : ''}
         <div class="row"><button class="btn" data-act="backupfile">${t('bk_file')}</button><button class="btn ghost" data-act="backup">${t('backup')}</button><span class="msg" id="bmsg"></span></div>
         <textarea id="restore" placeholder="${t('restore_ph')}"></textarea><div class="row"><button class="btn quiet" data-act="restore">${t('restore')}</button><label class="btn quiet filebtn">${t('bk_from_file')}<input type="file" id="restorefile" accept=".json,application/json,text/plain" hidden></label></div>
-        ${store.get('prevProfile', null) ? `<button class="btn quiet" data-act="restoreprev">${t('rs_prev', { d: DN.fmtY(store.get('prevAt', today())) })}</button>` : ''}`)
+        ${store.get('prevProfile', null) ? `<button class="btn quiet" data-act="restoreprev">${t('rs_prev', { d: DN.fmtY(store.get('prevAt', today())) })}</button>` : ''}${updCopyBtn()}`)
     + sec(t('reset'), `<button class="btn danger" data-act="reset">${UI.resetArmed ? t('reset_confirm') : t('reset')}</button>`)
     + sec(t('about'), `<picture class="logo-mid"><source srcset="icons/logo-light.png" media="(prefers-color-scheme: dark)"><img src="icons/logo-dark.png" alt="DynamVic Cycling coach"></picture><p class="small">${t('disclaimer')}</p><p class="small muted">DynamCore · ${t('version')} ${VERSION}</p>${accInfoCard()}`)
     // v2.3.1: one save bar, sticky above the tab bar, shown only while something is changed (also the Intervals.icu fields below)
     + `<div class="stickbar savebar" id="savebar" ${settingsDirty() ? '' : 'hidden'}><span>${t('set_unsaved')}</span><button class="btn primary" data-act="savesettings">${t('save')}</button></div>`;
+}
+/* v2.5.0: data copy of before the last update (two taps, like "Alles wissen") */
+function updCopyBtn() {
+  const c = store.get('updCopy', null); if (!c || !c.profile) return '';
+  return `<button class="btn quiet" data-act="restoreupd">${UI.updArmed ? t('upd_copy_q') : t('upd_copy', { d: DN.fmtY(c.at), v: c.from ? ` (v${c.from})` : '' })}</button>`;
 }
 /* v2.3.1: does the settings draft differ from what is saved? (empty text and "not set" count as the same) */
 function settingsDirty() {
@@ -691,7 +722,7 @@ function rerender() { const y = scrollY; route(); scrollTo(0, y); }
 addEventListener('hashchange', () => {
   // v2.3.1: leaving the Plan tab with a race date filled in but not added: add it (the page below is still the Plan tab)
   if (P && $('#race-d') && addRace(P)) toast(t('race_added'));
-  UI.resetArmed = false; if (location.hash !== '#settings') UI.settingsD = null; UI.planD = null; route(); scrollTo(0, 0); });
+  UI.resetArmed = false; UI.updArmed = false; if (location.hash !== '#settings') UI.settingsD = null; UI.planD = null; route(); scrollTo(0, 0); });
 
 /* ---------- sheet ---------- */
 function sheet(html) {
@@ -848,7 +879,9 @@ function finishGuided(early) {
   G.done = true; clearInterval(G.iv); if (!early) { beep(1320, 0.7); buzz([300, 100, 300]); speak(t('g_finished')); }
   if (G.paused && G.ps) G.pms += Date.now() - G.ps;
   const min = Math.max(1, Math.round((Date.now() - G.t0 - G.pms) / 60000)), r = G.r;
-  stopGuided(); rerender();
+  stopGuided();
+  if (r.routine === 'MORN') { mornSet(true); if (location.hash !== '#routines') location.hash = '#routines'; else rerender(); toast(t('morn_fin')); return; }   // v2.5.0: no RPE sheet
+  rerender();
   // session finished: date, RPE 1–10, actual duration and remark in one sheet (edits an existing log of this slot)
   openDone({ w: r.routine ? curWeek() : r.plan.w, key: r.routine ? 'R-' + r.routine : r.slot.key, type: r.ses.type, est: r.ses.est, guidedMin: min, routine: r.routine, isNew: !!r.routine, finished: true, early: !!early });
 }
@@ -1062,6 +1095,7 @@ document.addEventListener('click', ev => {
     case 'gow': UI.viewWeek = +el.dataset.w; location.hash = '#week'; break;
     case 'open': UI.sess = { w: +el.dataset.w, key: el.dataset.k }; if (location.hash === '#session') { route(); scrollTo(0, 0); } else location.hash = '#session'; break;
     case 'routine': UI.sess = { routine: el.dataset.r, type: UI.extraType }; location.hash = '#session'; break;
+    case 'morndone': { const on = !mornToday(); mornSet(on); rerender(); toast(t(on ? 'morn_fin' : 'morn_undone')); break; }
     case 'extratype': UI.extraType = el.dataset.v; rerender(); break;
     case 'travel': { const w = +el.dataset.w, o = weekOv(w); o.travel = !(o.travel ?? P.travelAlways); saveAll(); closeSheet(); rerender(); break; }
     case 'togrec': { const w = +el.dataset.w, o = weekOv(w); o.rec = !isRecovery(P, S, w); saveAll(); rerender(); break; }
@@ -1171,10 +1205,9 @@ document.addEventListener('click', ev => {
       Object.keys(S.weekSnap || {}).forEach(k => { if (+k > wp) delete S.weekSnap[k]; });   // v2.0.1: weeks after the pause start get new dates
       routinesByDate(); freezeNow(); UI.viewWeek = null; UI.settingsD = null; saveAll(); location.hash = '#week'; rerender(); break; }
     case 'backup': case 'backupfile': {
+      UI.updBk = false;
       if (!hasIcuKey()) { doBackup(a, false); break; }
-      UI.bkKind = a;
-      sheet(`<h3>${t('bk_key_title')}</h3><p class="small">${t('bk_key_q')}</p><div class="chips col">${chip('bkkey', 'data-v="0"', false, t('bk_key_no'))}${chip('bkkey', 'data-v="1"', false, t('bk_key_yes'))}</div>`);
-      break;
+      bkKeySheet(a); break;
     }
     case 'bkkey': closeSheet(); doBackup(UI.bkKind, el.dataset.v === '1'); break;
     case 'bklater': S.backupSnooze = today() + 7; saveAll(); rerender(); break;
@@ -1196,9 +1229,10 @@ document.addEventListener('click', ev => {
       store.set('prevProfile', curP); store.set('prevState', curS); store.set('prevAt', today());
       UI.settingsD = null; UI.viewWeek = null; location.hash = '#week'; route(); toast(t('rs_prev_done')); break;
     }
+    case 'restoreupd': if (!UI.updArmed) { UI.updArmed = true; rerender(); } else { UI.updArmed = false; restoreUpdCopy(); } break;
     case 'reset':
       if (!UI.resetArmed) { UI.resetArmed = true; rerender(); setTimeout(() => { if (UI.resetArmed) { UI.resetArmed = false; if (location.hash === '#settings') rerender(); } }, 5000); }
-      else { const keepLang = lang(); try { localStorage.removeItem('dc:profile'); localStorage.removeItem('dc:state'); } catch (e) { } P = null; S = { weekOv: {}, logs: [], tests: [], suggest: null }; UI.wz = null; UI.resetArmed = false; UI.settingsD = null; location.hash = '#wizard'; route(); UI.wz.d.lang = keepLang; rerender(); }
+      else { const keepLang = lang(); try { localStorage.removeItem('dc:profile'); localStorage.removeItem('dc:state'); localStorage.removeItem('dc:updCopy'); } catch (e) { } P = null; S = { weekOv: {}, logs: [], tests: [], suggest: null }; UI.wz = null; UI.resetArmed = false; UI.settingsD = null; location.hash = '#wizard'; route(); UI.wz.d.lang = keepLang; rerender(); }
       break;
     case 'install': if (deferredInstall) { deferredInstall.prompt(); deferredInstall.userChoice.finally(() => { deferredInstall = null; rerender(); }); } break;
     case 'hideinstall': S.hideInstall = true; saveAll(); rerender(); break;
@@ -1249,6 +1283,10 @@ setInterval(() => { if (UI.sw) { const s = Math.round((Date.now() - UI.sw.t0) / 
 /* v2.0: the Intervals.icu key is only in the back-up when the athlete chooses so (asked each time) */
 const hasIcuKey = () => !!(P && P.icuKey && String(P.icuKey).trim());
 const backupJson = withKey => { const pr = clone(P); if (!withKey) { delete pr.icuKey; } return JSON.stringify({ app: 'dynamcore', v: 2, at: DN.iso(today()), profile: pr, state: S }); };
+function bkKeySheet(kind) {
+  UI.bkKind = kind;
+  sheet(`<h3>${t('bk_key_title')}</h3><p class="small">${t('bk_key_q')}</p><div class="chips col">${chip('bkkey', 'data-v="0"', false, t('bk_key_no'))}${chip('bkkey', 'data-v="1"', false, t('bk_key_yes'))}</div>`);
+}
 function doBackup(kind, withKey) {
   if (kind === 'backupfile') return backupFile($('#bmsg'), withKey);
   S.lastBackup = today(); saveAll(); const data = backupJson(withKey); copyText(data, $('#bmsg'), null); const r = $('#restore'); if (r) r.value = data;
@@ -1285,6 +1323,8 @@ function checkBackup(o) {
   if (!Array.isArray(st.logs)) { st.logs = []; fixed++; }
   const nl = st.logs.length; st.logs = st.logs.filter(l => l && Number.isFinite(l.w) && typeof l.key === 'string' && typeof l.type === 'string' && Number.isFinite(l.d)); fixed += nl - st.logs.length;
   if (!Array.isArray(st.tests)) { st.tests = []; fixed++; }
+  // v2.5.0: days with a morning stretch (day numbers)
+  if (st.morn !== undefined) { const a = Array.isArray(st.morn) ? st.morn : [], g = a.filter(Number.isInteger); if (!Array.isArray(st.morn) || g.length !== a.length) fixed++; st.morn = g; }
   // v2.1: first week of the new builder, swaps kept per block, exercises stored with a completed session
   if (st.engFrom !== undefined && !(Number.isInteger(st.engFrom) && st.engFrom >= 1)) { delete st.engFrom; fixed++; }
   // v2.4: first weeks of the new group rules / base-phase order; replacement day + type per week
@@ -1312,10 +1352,10 @@ async function backupFile(msgEl, withKey) {
   const blob = new Blob([backupJson(withKey)], { type: 'application/json' });
   try {
     const file = new File([blob], name, { type: 'application/json' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'DynamCore back-up' }); if (msgEl) msgEl.textContent = t('bk_done'); rerenderSoon(); return; }
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'DynamCore back-up' }); if (msgEl) msgEl.textContent = t('bk_done'); updBackupDone(); rerenderSoon(); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
   const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000); if (msgEl) msgEl.textContent = t('bk_done'); rerenderSoon();
+  setTimeout(() => URL.revokeObjectURL(url), 4000); if (msgEl) msgEl.textContent = t('bk_done'); updBackupDone(); rerenderSoon();
 }
 function rerenderSoon() { setTimeout(() => { if (!$('#sheet').open) rerender(); }, 600); }
 function backupReminder() {
@@ -1332,13 +1372,36 @@ document.addEventListener('change', ev => {
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (e) { }
 
 /* ---------- 1. new version available → banner with reload ---------- */
+/* v2.5.0 (coach 16-12-2026): the bar is part of the page (it pushes the page down) instead of lying over the settings button,
+   it stays behind the guided mode, and offers "Eerst back-up" and "Later" (the update then comes with the next start). */
 function showUpdateBanner() {
   if ($('#updbar')) return;
   const el = document.createElement('div'); el.id = 'updbar'; el.className = 'updbar'; el.setAttribute('role', 'status');
-  el.innerHTML = `<span>${t('upd_new')}</span><button class="btn" data-act="updreload">${t('upd_reload')}</button>`;
-  document.body.appendChild(el);
+  el.innerHTML = `<span id="updtxt">${t('upd_new')}</span><div class="updb"><button class="btn" data-act="updreload">${t('upd_reload')}</button>${P ? `<button class="btn line" data-act="updbackup">${t('upd_backup')}</button>` : ''}<button class="btn line" data-act="updlater">${t('upd_later')}</button></div>`;
+  const y = scrollY; document.body.prepend(el);
+  if (y > 0) scrollTo(0, y + el.offsetHeight);   // keep the page where it was while the athlete is reading
 }
-document.addEventListener('click', ev => { if (ev.target.closest('[data-act="updreload"]')) location.reload(); });
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-act^="upd"]'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'updreload') location.reload();
+  if (a === 'updlater') { const el = $('#updbar'); if (el) el.remove(); toast(t('upd_later_d')); }
+  if (a === 'updbackup') { UI.updBk = true; if (hasIcuKey()) bkKeySheet('backupfile'); else doBackup('backupfile', false); }
+});
+/* after a back-up from the bar: say so in the bar, so "Nu laden" is the logical next tap */
+function updBackupDone() { if (!UI.updBk) return; UI.updBk = false; const s = $('#updtxt'); if (s) s.textContent = t('upd_bk_ok'); }
+/* v2.5.0: the first start of a new version keeps a copy of the data as the previous version left it (before any migration).
+   Settings › back-up shows "Gegevens van vóór de update terugzetten". One copy: the one of the last update. */
+function updCopy() {
+  const seen = store.get('seenVersion', null); if (!P || seen === VERSION) return;
+  store.set('updCopy', { at: today(), from: seen || '', profile: store.get('profile', null), state: store.get('state', null) });
+}
+function restoreUpdCopy() {
+  const c = store.get('updCopy', null); if (!c || !c.profile) return;
+  store.set('prevProfile', P); store.set('prevState', S); store.set('prevAt', today());
+  P = c.profile; S = Object.assign({ weekOv: {}, logs: [], tests: [] }, c.state || {});
+  migrateData(); saveAll(); freezeNow(); UI.settingsD = null; UI.viewWeek = null; location.hash = '#week'; route(); toast(t('rs_prev_done'));
+}
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) showUpdateBanner(); });
@@ -1367,6 +1430,7 @@ async function icuAutoPlan() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ACT.state === 'ok') icuAutoPlan(); });
 
+updCopy();   // v2.5.0: before anything of the new version touches the data
 migrateData(); try { localStorage.setItem('dc:state', JSON.stringify(S)); if (P) localStorage.setItem('dc:profile', JSON.stringify(P)); } catch (e) { }
 freezeNow();
 checkActivation().then(() => { importChallengeFromUrl(); route(); updatedNotice(); setTimeout(() => { icuCleanup().finally(icuAutoPlan); }, 1500); });
