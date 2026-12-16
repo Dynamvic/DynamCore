@@ -314,7 +314,20 @@ Object.assign(I18N.nl, {
   morn_note: 'Alles gaat op tijd: leg je telefoon neer en volg de stem en de beelden. Morgen krijg je andere oefeningen.',
   morn_done_today: 'Vandaag gedaan', morn_week: 'deze week {n}×', morn_fin: 'Ochtendstretch gedaan. Fijne dag!', morn_undone: 'Ochtendstretch van vandaag weggehaald.',
   upd_backup: 'Eerst back-up', upd_later: 'Later', upd_later_d: 'Goed. De nieuwe versie laadt vanzelf als je de app de volgende keer opent.', upd_bk_ok: 'Back-up gemaakt. Klaar om te laden.',
-  upd_copy: 'Gegevens van vóór de update van {d} terugzetten{v}', upd_copy_q: 'Zeker? Tik nog eens om terug te zetten'
+  upd_copy: 'Gegevens van vóór de update van {d} terugzetten{v}', upd_copy_q: 'Zeker? Tik nog eens om terug te zetten',
+  /* v2.6.0: leg sessions, welcome back, restart */
+  al_slow: 'Zak in 4 tellen', al_half: 'Half omhoog', al_again: 'Zak opnieuw', al_wout: 'Stap weg', al_wback: 'Stap terug', al_sout: 'Schuif uit', al_sin: 'Trek je hielen terug',
+  cue_load_light: 'Kies een licht gewicht: je houdt nog 4 of meer herhalingen over', cue_load_back: 'Neem een lichter gewicht dan vóór je pauze',
+  cue_hold_load: 'Houd je gewichten vast als dit vlot lukt',
+  dn_light: 'Te licht voor mijn benen', dn_light_d: 'Je volgende beensessies worden een stap zwaarder. Je andere sessies blijven gelijk.',
+  adj_legup: 'Genoteerd: je volgende beensessies worden een stap zwaarder.', adj_legmax: 'Je beensessies staan al op de zwaarste stand. Kies een zwaarder gewicht of een langere sessie, of praat met je coach.',
+  wph_back: 'Rustige herstart.', wph_back_d: 'Een ronde minder en minder herhalingen, zodat je lichaam weer went.', back_week: 'Rustige herstart',
+  wb_title: 'Welkom terug!', wb_lead: 'Je laatste sessie was op {d}, {n} dagen geleden. Je plan is gewoon doorgelopen. Hoe wil je verder?',
+  wb_easy1: 'Rustig herstarten', wb_easy_d: 'Lichtere sessies tot en met {d}, daarna verder in je plan.',
+  wb_new: 'Nieuw blok starten', wb_skip: 'Gewoon verder', wb_done: 'Goed zo. Lichtere sessies tot en met {d}, daarna gaat je plan verder.',
+  rst_hdr: 'Herstart plan', rst_d: 'Begin een nieuw blok, dat vanaf nul opbouwt. Week 1 van dat blok is {d}. Je gedane sessies, je tests en je niveau blijven bewaard.',
+  rst_btn: 'Herstart plan', rst_q: 'Zeker? Tik nog eens om te herstarten', rst_done: 'Nieuw blok gestart vanaf {d}.', rst_this: 'deze week', rst_next: 'volgende week (maandag {d})',
+  rst_on: 'Nieuw blok gestart in week {n}.', rst_undo: 'Herstart ongedaan maken', rst_undone: 'Herstart ongedaan gemaakt.'
 });
 Object.assign(I18N.en, {
   rs_q_title: 'Restore back-up?',
@@ -335,5 +348,18 @@ Object.assign(I18N.en, {
   morn_note: 'Everything runs on time: put your phone down and follow the voice and the pictures. Tomorrow you get other exercises.',
   morn_done_today: 'Done today', morn_week: '{n}× this week', morn_fin: 'Morning stretch done. Have a good day!', morn_undone: "Today's morning stretch removed.",
   upd_backup: 'Back-up first', upd_later: 'Later', upd_later_d: 'Fine. The new version loads by itself the next time you open the app.', upd_bk_ok: 'Back-up made. Ready to load.',
-  upd_copy: 'Put back the data from before the update of {d}{v}', upd_copy_q: 'Sure? Tap again to put it back'
+  upd_copy: 'Put back the data from before the update of {d}{v}', upd_copy_q: 'Sure? Tap again to put it back',
+  /* v2.6.0 */
+  al_slow: 'Lower for 4 counts', al_half: 'Halfway up', al_again: 'Down again', al_wout: 'Walk out', al_wback: 'Walk back', al_sout: 'Slide out', al_sin: 'Pull the heels back',
+  cue_load_light: 'Choose a light weight that leaves 4 or more reps in reserve', cue_load_back: 'Take a lighter weight than before your break',
+  cue_hold_load: 'Hold your weights if this feels easy',
+  dn_light: 'Too light for my legs', dn_light_d: 'Your next leg sessions get one step harder. Your other sessions stay the same.',
+  adj_legup: 'Noted: your next leg sessions get one step harder.', adj_legmax: 'Your leg sessions are already at the hardest setting. Choose a heavier weight or a longer session, or talk to your coach.',
+  wph_back: 'Easy restart.', wph_back_d: 'One round fewer and fewer reps, so your body gets used to it again.', back_week: 'Easy restart',
+  wb_title: 'Welcome back!', wb_lead: 'Your last session was on {d}, {n} days ago. Your plan simply went on. How do you want to continue?',
+  wb_easy1: 'Restart easy', wb_easy_d: 'Lighter sessions up to and including {d}, then on with your plan.',
+  wb_new: 'Start a new block', wb_skip: 'Just continue', wb_done: 'Good. Lighter sessions up to and including {d}, then your plan continues.',
+  rst_hdr: 'Restart plan', rst_d: 'Start a new block that builds up from the beginning. Week 1 of that block is {d}. Your completed sessions, tests and level are kept.',
+  rst_btn: 'Restart plan', rst_q: 'Sure? Tap again to restart', rst_done: 'New block started from {d}.', rst_this: 'this week', rst_next: 'next week (Monday {d})',
+  rst_on: 'New block started in week {n}.', rst_undo: 'Undo the restart', rst_undone: 'Restart undone.'
 });

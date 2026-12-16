@@ -12,6 +12,14 @@ function slotDay(w, key) {
 }
 const typeLabel = ty => t('type_' + ty);
 
+/* v2.6.0 (coach 16-12-2026): "Te licht voor mijn benen" when a leg session is marked done: the next leg sessions go up one step
+   (engine legTooLight), the other sessions stay. Not in a recovery or easy restart week (light is the point there) and not
+   together with RPE 8 or more. One step per session; it then replaces the RPE rule for this session. */
+function canLight(ctx, log) {
+  if (log || ctx.type !== 'LEG') return false;
+  const pl = weekPlan(P, S, Math.max(1, ctx.w || 1)); return !pl.rec && !pl.light;
+}
+
 /* ---------- the "done" sheet ---------- */
 function openDone(ctx) {
   // ctx: { w, key, type, est, routine?, guidedMin?, isNew? }
@@ -30,6 +38,7 @@ function openDone(ctx) {
         <label class="dnchg">${t('dn_change')}<input type="date" id="dn-date" value="${DN.iso(day)}" max="${DN.iso(td)}" aria-labelledby="dn-dl"></label></div></div>
       <div class="fld"><span class="lbl">${t('dn_rpe')}</span><small class="muted">${t('rpe_hint', { r: RPE_TARGET[ctx.type] || '' })}</small>
         <div class="rpe">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => `<button class="rpeb" data-act="dnrpe" data-v="${i}" aria-pressed="${rpe === i}"><b>${i}</b><small>${t('rpe_labels')[i]}</small></button>`).join('')}</div></div>
+      ${canLight(ctx, log) ? `<div class="fld" id="dn-lightf"${rpe >= 8 ? ' hidden' : ''}><div class="chips"><button class="chip" data-act="dnlight" aria-pressed="false">${t('dn_light')}</button></div><small class="muted">${t('dn_light_d')}</small></div>` : ''}
       <label class="fld"><span class="lbl">${t('dn_dur')}</span><input id="dn-dur" inputmode="numeric" value="${dur}"><small class="warn" id="dn-durhint"${durOff(dur, ctx.est) ? '' : ' hidden'}>${t('dn_dur_check', { n: ctx.est || '' })}</small></label>
       <label class="fld"><span class="lbl">${t('dn_note')}</span><textarea id="dn-note" class="note" placeholder="${t('dn_note_ph')}">${esc(log && log.note || '')}</textarea></label>
       ${linked}
@@ -49,6 +58,7 @@ function doneGuard() {
 function durOff(dur, est) { const d = parseInt(dur, 10); return !!(est && d > 0 && (d < est / 2 || d > est * 2)); }
 document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'dn-dur') { const h = $('#dn-durhint'); if (h) h.hidden = !durOff(ev.target.value, UI.doneCtx && UI.doneCtx.est); } });
 document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'dn-date') { const o = $('#dn-dtxt'); if (o && ev.target.value) o.textContent = DN.fmtY(DN.parse(ev.target.value)); } });
+const undoAdj = log => { P.adj = P.adj || {}; P.adj[log.type] = log.prevAdj || 0; if (log.prevPlus !== undefined) P.legPlus = log.prevPlus; };
 async function saveDone(send) {
   const c = UI.doneCtx, m = $('#dn-msg');
   if (!c.rpe) { m.className = 'msg bad'; m.textContent = t('dn_need_rpe'); return; }
@@ -60,8 +70,13 @@ async function saveDone(send) {
   if (!log) {
     log = { w: String(c.key).startsWith('R-') ? planWeekOf(P, d) : c.w, key: c.key, type: c.type, d, rpe: c.rpe, est: c.est, dur, note, prevAdj: (P.adj || {})[c.type] || 0 };
     const snap = sessionSnapshot(c); if (snap) log.ses = snap;   // v2.1: keep what was actually done
+    if (c.type === 'LEG') log.prevPlus = legPlus(P);   // v2.6
+    if (weekPlan(P, S, Math.max(1, log.w)).light) log.light = true;   // v2.6: an easy restart week does not count as "too light"
     S.logs.push(log);
-    if (!String(c.key).startsWith('R-') && c.type !== 'GROUP') {
+    if (c.tooLight && c.rpe < 8) {
+      log.tooLight = true;
+      if (legTooLight(P)) { log.adjChanged = true; msg = t('adj_legup'); } else msg = t('adj_legmax');
+    } else if (!String(c.key).startsWith('R-') && c.type !== 'GROUP') {
       const r = applyRpe(P, S.logs, c.type, c.rpe);
       if (r) { log.adjChanged = true; msg = t(r === 'harder' ? 'adj_harder' : 'adj_easier', { t: t('typeS_' + c.type).toLowerCase() }); }
     }
@@ -71,9 +86,9 @@ async function saveDone(send) {
     if (String(log.key).startsWith('R-')) log.w = planWeekOf(P, d);   // v2.0.1: a routine belongs to the plan week of its date
     // recompute the RPE adjustment only when this is the latest session of its type
     const sameType = S.logs.filter(l => l.type === log.type);
-    if (rpeChanged && sameType[sameType.length - 1] === log && log.type !== 'GROUP' && !String(log.key).startsWith('R-')) {
-      if (log.adjChanged) { P.adj = P.adj || {}; P.adj[log.type] = log.prevAdj || 0; log.adjChanged = false; }
-      log.prevAdj = (P.adj || {})[log.type] || 0;
+    if (rpeChanged && !log.tooLight && sameType[sameType.length - 1] === log && log.type !== 'GROUP' && !String(log.key).startsWith('R-')) {
+      if (log.adjChanged) { undoAdj(log); log.adjChanged = false; }
+      log.prevAdj = (P.adj || {})[log.type] || 0; if (log.type === 'LEG') log.prevPlus = legPlus(P);
       const r = applyRpe(P, S.logs, log.type, log.rpe);
       if (r) { log.adjChanged = true; msg = t(r === 'harder' ? 'adj_harder' : 'adj_easier', { t: t('typeS_' + log.type).toLowerCase() }); }
     }
@@ -175,7 +190,8 @@ function doneBlock(w, key, type) {
 document.addEventListener('click', async ev => {
   const el = ev.target.closest('[data-act^="dn"]'); if (!el) return;
   const a = el.dataset.act;
-  if (a === 'dnrpe') { UI.doneCtx.rpe = +el.dataset.v; document.querySelectorAll('.dn .rpeb').forEach(b => b.setAttribute('aria-pressed', String(b === el))); }
+  if (a === 'dnrpe') { UI.doneCtx.rpe = +el.dataset.v; document.querySelectorAll('.dn .rpeb').forEach(b => b.setAttribute('aria-pressed', String(b === el))); const lf = $('#dn-lightf'); if (lf) lf.hidden = UI.doneCtx.rpe >= 8; }
+  if (a === 'dnlight') { UI.doneCtx.tooLight = !UI.doneCtx.tooLight; el.setAttribute('aria-pressed', String(UI.doneCtx.tooLight)); }
   if (a === 'dnsave') saveDone(el.dataset.send === '1');
   if (a === 'dndiscard') { if (UI.doneCtx) UI.doneCtx.finished = false; closeSheet(); }   // v2.3.1: the athlete chose not to save
   if (a === 'dnedit') { const w = +el.dataset.w, k = el.dataset.k, log = findLog(w, k); openDone({ w, key: k, type: el.dataset.t, est: log ? log.est : 30 }); }
@@ -201,6 +217,6 @@ async function doUndo(w, k, alsoIcu) {
     const m = $('#dn-msg'); if (m) { m.className = 'msg'; m.textContent = t('dn_sending'); }
     try { await icuUndo(log); } catch (e) { if (m) { m.className = 'msg bad'; m.textContent = icuError(e); } return; }
   }
-  if (log && log.adjChanged) { P.adj = P.adj || {}; P.adj[log.type] = log.prevAdj || 0; }
+  if (log && log.adjChanged) undoAdj(log);
   S.logs = S.logs.filter(l => !(l.w === w && l.key === k)); saveAll(); closeSheet(); rerenderBehindSheet();
 }

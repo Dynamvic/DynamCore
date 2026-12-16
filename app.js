@@ -1,7 +1,7 @@
 'use strict';
 /* DynamCore – user interface. Data: exercises.js, engine.js, i18n.js. Everything is stored on this phone only. */
 
-const VERSION = '2.5.0';
+const VERSION = '2.6.0';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -26,7 +26,11 @@ let S = Object.assign({ weekOv: {}, logs: [], tests: [], suggest: null, hideInst
    v2.4 (data version 5, coach 03-12-2026): S.grpFrom = first plan week with the new group rules (replacement "Ik kan
    niet", skipped group no longer counts as leg work) = the current week; S.prioFrom = first week with the new base-phase
    order (2nd LEG instead of 2nd CORE at 4/wk) = next week, so the running week doesn't reshuffle. A new plan (wizard)
-   gets both from week 1. A week from grpFrom with "geen groepssessie" set by an older version gets its replacement once. */
+   gets both from week 1. A week from grpFrom with "geen groepssessie" set by an older version gets its replacement once.
+   v2.6 (data version 6, coach 16-12-2026): S.legFrom = first plan week in which leg sessions never drop a round in a build week
+   = next week; S.libFrom = first week with the new leg exercises (and light weights at level 1) = start of the next block, so
+   the exercises of the running block stay. A new plan gets both from week 1; "Herstart plan" brings both to the restart week. */
+const nextBlockWeek = cw => { if (cw < 1) return 1; let w = cw + 1; while (weekInBlock(P, w) !== 0) w++; return w; };
 function firstV2Week() {
   const started = (S.logs || []).some(l => l && l.type && l.type !== 'GROUP');
   const cw = planWeekOf(P, today());
@@ -40,7 +44,7 @@ function migrateData() {
   if (P && !Array.isArray(P.pauses)) P.pauses = [];
   if (!S.blkSwaps || typeof S.blkSwaps !== 'object' || Array.isArray(S.blkSwaps)) S.blkSwaps = {};
   if (!Array.isArray(S.morn)) S.morn = [];   // v2.5.0: days with a morning stretch
-  if (!P || !P.start) { S.dataV = 5; if (!Number.isFinite(S.engFrom)) S.engFrom = 1; if (!Number.isInteger(S.grpFrom)) S.grpFrom = 1; if (!Number.isInteger(S.prioFrom)) S.prioFrom = 1; return; }
+  if (!P || !P.start) { S.dataV = 6; if (!Number.isFinite(S.engFrom)) S.engFrom = 1; ['grpFrom', 'prioFrom', 'legFrom', 'libFrom'].forEach(k => { if (!Number.isInteger(S[k])) S[k] = 1; }); return; }
   repairSnaps(S, isDone);
   if (P.paused != null) { const wp = planWeekOf(P, P.paused); Object.keys(S.weekSnap).forEach(k => { if (+k > wp) delete S.weekSnap[k]; }); }
   routinesByDate();
@@ -54,6 +58,69 @@ function migrateData() {
       if (w >= S.grpFrom && o && o.groupOff && o.mk === undefined) { const r = makeupFor(P, S, w, Math.max(today(), mondayOfWeek(P, w))); o.mk = r.day; o.mkT = r.type; } });
     S.dataV = 5;
   }
+  if (!Array.isArray(P.restarts)) P.restarts = [];
+  if ((S.dataV || 0) < 6 || !Number.isInteger(S.legFrom) || !Number.isInteger(S.libFrom)) {
+    const cw = planWeekOf(P, today());
+    if (!Number.isInteger(S.legFrom)) S.legFrom = cw < 1 ? 1 : cw + 1;
+    if (!Number.isInteger(S.libFrom)) S.libFrom = nextBlockWeek(cw);
+    S.dataV = 6; if (P.icuKey) S.icuResend = true;   // future leg sessions change: re-send the plan once
+  }
+}
+/* ---------- v2.6.0: back after a break, restart (coach 16-12-2026) ----------
+   "Welkom terug": 14 days or more without a logged session (and the plan not paused). Proposal: 1 lighter week, from 28 days on
+   2 lighter weeks (one round fewer, × 0,85; first estimates). Starts this week when a session is still to come, else next week.
+   Shown until the athlete chooses or logs a session. */
+const BREAK_DAYS = 14, BREAK_LONG = 28;
+function breakInfo() {
+  const td = today(), cw = curWeek(); if (!P || P.paused != null || cw < 1) return null;
+  const ds = (S.logs || []).map(l => +l.d).filter(Number.isFinite); if (!ds.length) return null;
+  const last = Math.max(...ds), n = td - last; if (n < BREAK_DAYS || S.wbSeen === last) return null;
+  const pl = weekPlan(P, S, cw), from = pl.slots.some(s => pl.monday + s.day >= td && openSlot(cw, s)) ? cw : cw + 1;
+  // back from Thursday on: the rest of this week is light as well and does not count as the lighter week
+  const weeks = (n >= BREAK_LONG ? 2 : 1) + (from === cw && td - pl.monday >= 3 ? 1 : 0);
+  return { last, n, from, weeks, end: DN.fmtY(mondayOfWeek(P, from + weeks - 1) + 6) };
+}
+function welcomeCard() {
+  const b = breakInfo(); if (!b) return '';
+  return `<section class="card wback"><h3>${t('wb_title')}</h3><p>${t('wb_lead', { d: DN.fmtY(b.last), n: b.n })}</p>
+    <button class="btn big wide" data-act="wbeasy">${t('wb_easy1')}</button><p class="small muted">${t('wb_easy_d', { d: b.end })}</p>
+    <div class="row"><button class="btn quiet" data-act="wbnew">${t('wb_new')}</button><button class="btn quiet" data-act="wbskip">${t('wb_skip')}</button></div></section>`;
+}
+function easyRestart() {
+  const b = breakInfo(); if (!b) return;
+  freezeNow(); for (let i = 0; i < b.weeks; i++) weekOv(b.from + i).light = true;
+  S.wbSeen = b.last; if (P.icuKey) S.icuResend = true; saveAll(); rerender(); toast(t('wb_done', { d: b.end }));
+}
+/* "Herstart plan": a new block from this week, or from next week when a plan session of this week is already done.
+   Week numbers go on, everything done stays; from the restart week blocks and recovery weeks count anew (engine segOf). */
+const planLogs = w => S.logs.filter(l => l.w >= w && !String(l.key).startsWith('R-'));
+const restartWeek = () => { const cw = curWeek(); return S.logs.some(l => l.w === cw && !String(l.key).startsWith('R-')) ? cw + 1 : cw; };
+const restartUndo = () => { const u = S.rstUndo; return u && Number.isInteger(u.w) && (P.restarts || []).includes(u.w) && !planLogs(u.w).length ? u : null; };
+const syncDraft = () => { if (UI.settingsD) UI.settingsD.restarts = clone(P.restarts); };   // an open Settings draft must not undo it
+function doRestart() {
+  if (P.paused != null || curWeek() < 1) return;
+  if (restartUndo()) undoRestart(true);
+  freezeNow(); const w = restartWeek(), u = { w, legFrom: S.legFrom, libFrom: S.libFrom, ov: {} };
+  Object.keys(S.weekOv).forEach(k => { const o = S.weekOv[k]; if (+k < w || !o) return;   // own recovery switches and easy weeks from here on belong to the old blocks
+    const keep = {}; ['rec', 'light'].forEach(f => { if (o[f] !== undefined) { keep[f] = o[f]; delete o[f]; } }); if (Object.keys(keep).length) u.ov[k] = keep; });
+  P.restarts = [...new Set([...(P.restarts || []), w])].sort((a, b) => a - b);
+  S.legFrom = Math.min(S.legFrom, w); S.libFrom = Math.min(S.libFrom, w); S.rstUndo = u;
+  const ds = S.logs.map(l => +l.d).filter(Number.isFinite); if (ds.length) S.wbSeen = Math.max(...ds);
+  if (P.icuKey) S.icuResend = true;
+  syncDraft(); UI.viewWeek = null; saveAll(); rerender(); toast(t('rst_done', { d: DN.fmtY(mondayOfWeek(P, w)) }));
+}
+function undoRestart(quiet) {
+  const u = restartUndo(); if (!u) return;
+  P.restarts = P.restarts.filter(x => x !== u.w); S.legFrom = u.legFrom; S.libFrom = u.libFrom;
+  Object.keys(u.ov || {}).forEach(k => Object.assign(weekOv(+k), u.ov[k]));
+  delete S.rstUndo; if (P.icuKey) S.icuResend = true; syncDraft(); UI.viewWeek = null; saveAll();
+  if (!quiet) { rerender(); toast(t('rst_undone')); }
+}
+function restartCard() {
+  if (P.paused != null || curWeek() < 1) return '';
+  const u = restartUndo(), w = restartWeek();
+  return `<section class="card"><h3>${t('rst_hdr')}</h3>${u ? `<p class="small">${t('rst_on', { n: u.w })}</p><button class="btn quiet" data-act="rstundo">${t('rst_undo')}</button>`
+    : `<p class="small muted">${t('rst_d', { d: w === curWeek() ? t('rst_this') : t('rst_next', { d: DN.fmtY(mondayOfWeek(P, w)) }) })}</p><button class="btn quiet" data-act="restart">${UI.rstArmed ? t('rst_q') : t('rst_btn')}</button>`}</section>`;
 }
 /* routines (keys R-…) belong to the plan week of their date (coach 19-11-2026: also when done during a pause) */
 function routinesByDate() { (S.logs || []).forEach(l => { if (String(l.key).startsWith('R-') && Number.isFinite(l.d)) l.w = planWeekOf(P, l.d); }); }
@@ -282,12 +349,14 @@ function vWeek() {
   let top = topbar(P.name ? `${P.name}` : 'DynamCore');
   if (P.paused) return top + `<div class="card"><p>${t('paused', { d: DN.fmtY(P.paused) })}</p><button class="btn primary" data-act="resume">${t('resume')}</button></div>`;
   const tv = !!plan.travel;
-  const pills = `<span class="pill ph-${plan.phase}">${t('phase_' + plan.phase)}</span>${plan.rec ? `<span class="pill rec">${plan.phase === 'race' ? t('rec_race') : t('recovery_week')}</span>` : ''}${tv ? `<span class="pill rec">${t('travel_mode')}</span>` : ''}`;
+  const pills = `<span class="pill ph-${plan.phase}">${t('phase_' + plan.phase)}</span>${plan.rec ? `<span class="pill rec">${plan.phase === 'race' ? t('rec_race') : t('recovery_week')}</span>` : plan.light ? `<span class="pill rec">${t('back_week')}</span>` : ''}${tv ? `<span class="pill rec">${t('travel_mode')}</span>` : ''}`;
   let html = top + `<section class="weekhead">
     <button class="iconbtn" data-act="wk" data-d="-1" aria-label="${t('wk_prev')}" ${w <= 1 ? 'disabled' : ''}>${IC.left}</button>
     <div><div class="big">${t('week_n', { n: w })}</div><div class="sub">${DN.fmt(plan.monday)} – ${DN.fmt(plan.monday + 6)} ${pills}</div></div>
     <button class="iconbtn" data-act="wk" data-d="1" aria-label="${t('wk_next')}">${IC.right}</button></section>`;
-  if (w === cw) html += todayCard(plan);
+  // v2.6: after a break the choice comes first (one main button on the screen); the sessions stay in the day list below
+  const wb = w === cw ? welcomeCard() : '';
+  if (w === cw) html += wb || todayCard(plan);
   html += accExpiryWarning() + backupReminder();
   if (cw < 1 && w === 1) html += `<div class="card"><p>${t('not_started', { d: DN.fmtY(startNum(P)) })}</p></div>`;
   if (S.suggest && S.suggest !== P.level) html += `<div class="card ok"><p>${t('suggest_level', { l: S.suggest, name: t('lvl_' + S.suggest) })}</p><div class="row"><button class="btn primary" data-act="acceptlvl">${t('accept')}</button><button class="btn quiet" data-act="declinelvl">${t('decline')}</button></div></div>`;
@@ -459,7 +528,7 @@ function vSession() {
     ${eqIcons(sessionEquip(P, ses), true)}
     ${durs.length ? `<div class="chips">${durs.map(d => chip('dur', `data-v="${d}"`, d === ses.dur, `${d} ${t('min')}`)).join('')}</div>` : ''}</section>`;
   if (ses.logged) html += `<p class="small muted">${t('logged_note')}</p>`;
-  else if (ses.wph && !r.routine) html += `<div class="card wph"><p><b>${t('wph_' + ses.wph)}</b> ${t('wph_' + ses.wph + '_d')}</p></div>`;
+  else if (ses.wph && !r.routine && !(ses.wph === 'back' && ses.type === 'MOB')) html += `<div class="card wph"><p><b>${t('wph_' + ses.wph)}</b> ${t('wph_' + ses.wph + '_d')}</p></div>`;
   if (ses.test && !testDone(plan.w)) html += `<div class="card"><p><b>${t('with_test')}</b> <a href="#progress" data-act="gotest" data-w="${plan.w}">${t('go_test')}</a></p></div>`;
   if (ses.travel) html += `<p class="small muted">${t('travel_on')}</p>`;
   html += ses.blocks.map(b => `<section class="blk"><div class="bh"><span>${t('blk_' + b.k)}</span>${b.rounds > 1 || b.rest ? `<span class="muted">${restLine(b, ' · ')}</span>` : ''}</div>
@@ -506,7 +575,7 @@ function vPlan() {
     const need = pl.slots.filter(s => !s.skipped), nd = need.filter(s => isDone(w, s.key)).length;
     const st = w <= cw && need.length ? `<small class="wst${nd === need.length ? ' ok' : ''}">${t('plan_done', { a: nd, b: need.length })}</small>` : '';
     rows += `<div class="pw${w === cw ? ' cur' : ''}${pl.rec ? ' rec' : ''}"><button class="pwn" data-act="gow" data-w="${w}"><b>${w}</b><small>${DN.fmt(pl.monday)}</small></button>
-      <div class="pwm"><div class="pwh"><span class="pill ph-${pl.phase}">${t('phase_' + pl.phase)}</span>${pl.rec ? `<small class="muted">· ${pl.phase === 'race' ? t('rec_race') : t('recovery_week')}</small>` : ''}</div><div class="pws">${pl.slots.map(s => `<span class="sc${isDone(w, s.key) ? ' done' : ''}${s.skipped ? ' skip' : ''}" style="--tc:${typeColor(s.type)}">${dayName(s.day)} · ${t('typeS_' + s.type)}${s.test ? ' + T' : ''}</span>`).join('')}</div>${st}</div>
+      <div class="pwm"><div class="pwh"><span class="pill ph-${pl.phase}">${t('phase_' + pl.phase)}</span>${pl.rec ? `<small class="muted">· ${pl.phase === 'race' ? t('rec_race') : t('recovery_week')}</small>` : pl.light ? `<small class="muted">· ${t('back_week')}</small>` : ''}</div><div class="pws">${pl.slots.map(s => `<span class="sc${isDone(w, s.key) ? ' done' : ''}${s.skipped ? ' skip' : ''}" style="--tc:${typeColor(s.type)}">${dayName(s.day)} · ${t('typeS_' + s.type)}${s.test ? ' + T' : ''}</span>`).join('')}</div>${st}</div>
       <button class="recsw" data-act="togrec" data-w="${w}" aria-pressed="${pl.rec}" aria-label="${t('toggle_rec')} · ${t('week_n', { n: w })}"><span class="tog"><i></i></span><small>${t('rec_short')}</small></button></div>`;
   }
   html += `<section class="plist">${rows}</section>
@@ -534,7 +603,7 @@ function vProgress() {
   const lv = P.level || 1;
   let html = topbar(t('progress_title'));
   html += `<section class="card"><div class="row between"><div><span class="eyebrow">${t('cur_level')}</span><div class="lvl">${lv} · ${t('lvl_' + lv)} ${lvlDots(lv)}</div></div></div>
-    <p class="small muted">${t('adj_now')}: ${['CORE', 'LEG', 'MOB'].map(x => `${t('typeS_' + x)} ${((P.adj || {})[x] || 0) > 0 ? '+' : ''}${(P.adj || {})[x] || 0}`).join(' · ')}</p></section>`;
+    <p class="small muted">${t('adj_now')}: ${['CORE', 'LEG', 'MOB'].map(x => { const n = ((P.adj || {})[x] || 0) + (x === 'LEG' ? legPlus(P) : 0); return `${t('typeS_' + x)} ${n > 0 ? '+' : ''}${n}`; }).join(' · ')}</p></section>`;
   // v2.2: results first (weeks done, test charts, recent sessions); the test form is folded behind "Test invullen"
   // (opened directly from the "test due" link on the week); group challenges after the results.
   html += `<details class="card testd" id="testd"${UI.testOpen ? ' open' : ''}><summary>${t('test_enter', { n: UI.testW })}</summary>${testForm(rec)}<p class="msg" id="tmsg"></p></details>`;
@@ -646,6 +715,7 @@ function vSettings() {
         ${voiceSelect(D)}
         <label class="check"><input type="checkbox" id="f-travel" data-field="travelAlways" ${D.travelAlways ? 'checked' : ''}><span>${t('travel_always')}</span></label>`)
     + sec(t('pause'), P.paused ? `<button class="btn" data-act="resume">${t('resume')}</button>` : `<button class="btn quiet" data-act="pause">${t('pause')}</button>`)
+    + restartCard()   // v2.6
     + sec(t('intervals_hdr'), `<p class="small muted">${t('icu_lead')}</p>
         <label class="fld"><span class="lbl">${t('icu_key')}</span><input id="f-icukey" type="password" autocomplete="off" data-field="icuKey" value="${esc(D.icuKey || '')}"></label>
         <label class="fld"><span class="lbl">${t('icu_id')} <small>(${t('optional')})</small></span><input id="f-icuid" data-field="icuId" placeholder="0" value="${esc(D.icuId || '')}"></label>
@@ -679,7 +749,7 @@ function updSaveBar() { const b = $('#savebar'); if (b) b.hidden = !settingsDirt
 function saveSettings() {
   freezeNow();
   const D2 = UI.settingsD; if (startLocked()) D2.start = P.start; D2.start = DN.iso(DN.monday(DN.parse(D2.start)));
-  if (+D2.level !== +P.level) D2.adj = {};
+  if (+D2.level !== +P.level) { D2.adj = {}; D2.legPlus = 0; }
   P = clone(D2); saveAll(); document.documentElement.lang = lang(); UI.viewWeek = null;
 }
 /* v2.3.1: leaving Settings (tab bar or back arrow) with unsaved changes asks "Wijzigingen bewaren?" */
@@ -722,7 +792,7 @@ function rerender() { const y = scrollY; route(); scrollTo(0, y); }
 addEventListener('hashchange', () => {
   // v2.3.1: leaving the Plan tab with a race date filled in but not added: add it (the page below is still the Plan tab)
   if (P && $('#race-d') && addRace(P)) toast(t('race_added'));
-  UI.resetArmed = false; UI.updArmed = false; if (location.hash !== '#settings') UI.settingsD = null; UI.planD = null; route(); scrollTo(0, 0); });
+  UI.resetArmed = false; UI.updArmed = false; UI.rstArmed = false; if (location.hash !== '#settings') UI.settingsD = null; UI.planD = null; route(); scrollTo(0, 0); });
 
 /* ---------- sheet ---------- */
 function sheet(html) {
@@ -1070,11 +1140,17 @@ document.addEventListener('click', ev => {
     case 'wzfinish': {
       const d = UI.wz.d; d.start = DN.iso(DN.monday(DN.parse(d.start)));
       if (UI.wz.testMode === 'now') { d.level = levelFromTest(UI.wz.test) || 1; S.tests = [{ w: 1, d: today(), ...UI.wz.test }]; } else d.level = 1;
-      S.grpFrom = 1; S.prioFrom = 1; S.dataV = Math.max(S.dataV || 0, 5);   // v2.4: a new plan uses the new rules from week 1
+      S.grpFrom = 1; S.prioFrom = 1; S.legFrom = 1; S.libFrom = 1; S.dataV = Math.max(S.dataV || 0, 6);   // v2.4/v2.6: a new plan uses the new rules from week 1
       P = d; UI.wz = null; const pre = preStartSkips(); saveAll(); UI.viewWeek = null; location.hash = '#week'; route();
       if (pre.length) toast(t('prestart', { days: pre.length > 1 ? pre.slice(0, -1).join(', ') + ' ' + t('and') + ' ' + pre[pre.length - 1] : pre[0] }), false, 10000);
       break;
     }
+    case 'wbeasy': easyRestart(); break;   // v2.6
+    case 'wbnew': doRestart(); break;
+    case 'wbskip': { const b = breakInfo(); if (b) { S.wbSeen = b.last; saveAll(); } rerender(); break; }
+    case 'restart': if (!UI.rstArmed) { UI.rstArmed = true; rerender(); } else { UI.rstArmed = false; doRestart(); } break;
+    case 'rstundo': undoRestart(); break;
+    case 'lightoff': { const o = weekOv(+el.dataset.w); delete o.light; saveAll(); closeSheet(); rerender(); break; }
     case 'wk': UI.viewWeek = Math.max(1, UI.viewWeek + +el.dataset.d); rerender(); break;
     /* v2.2 */
     case 'wzhint': { const c = $('#f-accept'); if (c) { c.scrollIntoView({ block: 'center' }); c.focus({ preventScroll: true }); } break; }
@@ -1088,7 +1164,7 @@ document.addEventListener('click', ev => {
       const w = +el.dataset.w, pl = weekPlan(P, S, w), tv = !!pl.travel, o = S.weekOv[w] || {};
       // v2.4: a group session that is off this week can be put back here (also when there is no replacement)
       const grp = pl.v24 && P.group && P.group.on && o.groupOff && !mkDone(w) ? `<p class="small">${t('grp_off_week')}</p><button class="btn quiet wide" data-act="grpback" data-w="${w}">${t('grp_undo')}</button>` : '';
-      sheet(`<h3>${t('week_opts')} · ${t('week_n', { n: w })}</h3><div class="chips col">${chip('travel', `data-w="${w}"`, tv, t('travel_mode'))}</div><p class="small muted">${t('travel_on')}</p>${grp}`);
+      sheet(`<h3>${t('week_opts')} · ${t('week_n', { n: w })}</h3><div class="chips col">${chip('travel', `data-w="${w}"`, tv, t('travel_mode'))}</div><p class="small muted">${t('travel_on')}</p>${grp}${o.light ? `<div class="chips col">${chip('lightoff', `data-w="${w}"`, true, t('back_week'))}</div><p class="small muted">${t('wph_back_d')}</p>` : ''}`);
       break;
     }
     case 'animplay': { const sv = el.querySelector('svg.anim'); if (!sv) break; const on = sv.classList.toggle('still'); el.setAttribute('aria-pressed', String(!on)); el.classList.toggle('on', !on); ANIMV.kick(); break; }
@@ -1134,7 +1210,7 @@ document.addEventListener('click', ev => {
     case 'grpback': groupBack(+el.dataset.w); break;
     case 'groupfocus': { const o = weekOv(UI.groupW); const f = [...(o.groupFocus || P.group.focus)]; const i = f.indexOf(el.dataset.v); if (i >= 0) f.splice(i, 1); else f.push(el.dataset.v); o.groupFocus = f; saveAll(); el.setAttribute('aria-pressed', String(i < 0)); rerender(); break; }
     case 'gotest': ev.preventDefault(); UI.testW = +el.dataset.w || UI.testW; UI.testOpen = true; if (location.hash === '#progress') rerender(); else location.hash = '#progress'; break;
-    case 'acceptlvl': P.level = S.suggest; P.adj = {}; S.suggest = null; saveAll(); rerender(); break;
+    case 'acceptlvl': P.level = S.suggest; P.adj = {}; P.legPlus = 0; S.suggest = null; saveAll(); rerender(); break;
     case 'declinelvl': S.suggest = null; saveAll(); rerender(); break;
     case 'dur': { const c = UI.sess; if (c.routine) c.dur = +el.dataset.v; else { const o = weekOv(c.w); (o.dur = o.dur || {})[c.key] = +el.dataset.v; saveAll(); } rerender(); break; }
     case 'exinfo': sheet(exCard(EXMAP[el.dataset.id])); break;
@@ -1314,6 +1390,9 @@ function checkBackup(o) {
   fix('icsTime', typeof p.icsTime === 'string' && /^\d{2}:\d{2}$/.test(p.icsTime), def.icsTime);
   fix('level', [1, 2, 3].includes(+p.level), 1);
   fix('adj', p.adj && typeof p.adj === 'object', {});
+  // v2.6: restart weeks and the extra "te licht" steps
+  if (p.restarts !== undefined) { const a = Array.isArray(p.restarts) ? p.restarts : [null], g = a.filter(x => Number.isInteger(x) && x >= 1); fixed += a.length - g.length; p.restarts = g; }
+  if (p.legPlus !== undefined && !(Number.isInteger(p.legPlus) && p.legPlus >= 0 && p.legPlus <= LEG_PLUS_MAX)) { p.legPlus = 0; fixed++; }
   // v2.0.1: pauses are { from, to } (day numbers); keep the valid ones, drop only the damaged ones
   if (p.pauses !== undefined) { const ok = Array.isArray(p.pauses) ? p.pauses.filter(x => x && Number.isFinite(x.from) && Number.isFinite(x.to) && x.to > x.from).map(x => ({ from: x.from, to: x.to })) : [];
     fixed += (Array.isArray(p.pauses) ? p.pauses.length : 1) - ok.length; p.pauses = ok; }
@@ -1328,7 +1407,8 @@ function checkBackup(o) {
   // v2.1: first week of the new builder, swaps kept per block, exercises stored with a completed session
   if (st.engFrom !== undefined && !(Number.isInteger(st.engFrom) && st.engFrom >= 1)) { delete st.engFrom; fixed++; }
   // v2.4: first weeks of the new group rules / base-phase order; replacement day + type per week
-  ['grpFrom', 'prioFrom'].forEach(k => { if (st[k] !== undefined && !(Number.isInteger(st[k]) && st[k] >= 1)) { delete st[k]; fixed++; } });
+  if (st.rstUndo !== undefined && !(st.rstUndo && Number.isInteger(st.rstUndo.w) && Number.isInteger(st.rstUndo.legFrom) && Number.isInteger(st.rstUndo.libFrom))) { delete st.rstUndo; fixed++; }
+  ['grpFrom', 'prioFrom', 'legFrom', 'libFrom'].forEach(k => { if (st[k] !== undefined && !(Number.isInteger(st[k]) && st[k] >= 1)) { delete st[k]; fixed++; } });
   Object.values(st.weekOv).forEach(o => { if (!o || typeof o !== 'object' || (o.mk === undefined && o.mkT === undefined)) return;
     if (!(Number.isInteger(o.mk) && o.mk >= -1 && o.mk <= 6 && ['LEG', 'CORE', 'MOB'].includes(o.mkT))) { delete o.mk; delete o.mkT; fixed++; } });
   if (st.blkSwaps !== undefined && !(st.blkSwaps && typeof st.blkSwaps === 'object' && !Array.isArray(st.blkSwaps))) { st.blkSwaps = {}; fixed++; }

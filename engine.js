@@ -41,6 +41,12 @@ const BASE4_V24 = ['LEG', 'CORE', 'MOB', 'LEG'];
 const grpFrom = st => (st && Number.isInteger(st.grpFrom) ? st.grpFrom : Infinity);
 const prioFrom = st => (st && Number.isInteger(st.prioFrom) ? st.prioFrom : Infinity);
 const MK_NONE_PHASES = ['taper', 'race', 'offseason'];
+/* v2.6.0 (coach 16-12-2026), leg sessions that challenge more:
+   st.legFrom = first plan week with rule A (a build week never has fewer rounds than week 1 of the block) and the "te licht" steps;
+   st.libFrom = first plan week with the v2.6 library (5 new leg exercises, Bulgarian split squat on a chair) and rule D (level 1
+   with weights at home: light weights in squat and hinge from the second block). Earlier weeks stay as they were. */
+const legFrom = st => (st && Number.isInteger(st.legFrom) ? st.legFrom : Infinity);
+const libFrom = st => (st && Number.isInteger(st.libFrom) ? st.libFrom : Infinity);
 
 /* Session templates. A slot is "pattern" or "patternA|patternB" (fallbacks); a trailing digit fixes the level. */
 const TPL = {
@@ -87,14 +93,15 @@ function allowed(e, ctx) {
   if (e.eq.length && !e.eq.some(x => ctx.eq.has(x))) return false;
   return true;
 }
-function makeCtx(p, travel) {
-  return { eq: equipSet(p, travel), complaints: new Set(p.complaints || []), blocked: new Set(p.blocked || []), travel: !!travel };
+function makeCtx(p, travel, lib26) {
+  return { eq: equipSet(p, travel), complaints: new Set(p.complaints || []), blocked: new Set(p.blocked || []), travel: !!travel, lib26: !!lib26 };
 }
 /* v2.3.2 (coach E2, 02-12-2026): ACT/REC are built by the v2.0.1 builder; from the new builder's first week (and for routines,
    which are done today) they use the current avoid lists, so a knee athlete gets no kneeling exercises there.
    buildSession sets this only around those calls; everything else (history) keeps the v2.0.1 lists. */
 let AVOID_NOW = false;
-function candidates(pat, ctx) { return EX.filter(e => e.pat === pat && !e.v21 && allowed(e.avoidV1 && !AVOID_NOW ? { ...e, avoid: e.avoidV1 } : e, ctx)); }   // v2.0.1 builder: library as it was (v2.1 additions excluded)
+const oldEq = e => (e.eqV25 ? { ...e, eq: e.eqV25 } : e);   // v2.6: equipment as it was before v2.6 (weeks before st.libFrom)
+function candidates(pat, ctx) { return EX.filter(e => e.pat === pat && !e.v21 && allowed(e.avoidV1 && !AVOID_NOW ? { ...oldEq(e), avoid: e.avoidV1 } : oldEq(e), ctx)); }   // v2.0.1 builder: library as it was (v2.1 additions excluded)
 
 /* Pick one exercise for a slot spec at a target level. */
 function pickSlot(spec, level, ctx, used, rand) {
@@ -157,15 +164,23 @@ function pausedDay(p, dn) {
   return (p.pauses || []).some(x => x && dn >= x.from && dn < x.to);
 }
 function isRecovery(p, st, w) {
-  const k = +p.rk || 0;
   const snap = st.weekSnap && st.weekSnap[w];
-  let rec = snap && snap.upto == null ? !!snap.rec : k > 0 && w % k === 0;
+  let rec = snap && snap.upto == null ? !!snap.rec : recPlanned(p, w);
   const ov = st.weekOv[w];
   if (ov && typeof ov.rec === 'boolean') rec = ov.rec;
   return rec;
 }
-const blockOf = (p, w) => Math.floor((w - 1) / ((+p.rk || 0) > 0 ? +p.rk : 4));
-const weekInBlock = (p, w) => (w - 1) % ((+p.rk || 0) > 0 ? +p.rk : 4);
+/* v2.6.0 restart (coach 16-12-2026): p.restarts = plan weeks in which the athlete started a new block ("Herstart plan").
+   Week numbers simply go on; from a restart week the blocks (and so the recovery weeks) count from that week.
+   Without restarts this is exactly the old (w − 1) / block length. */
+function segOf(p, w) {
+  const k = (+p.rk || 0) > 0 ? +p.rk : 4; let from = 1, b = 0;
+  (Array.isArray(p.restarts) ? p.restarts : []).filter(Number.isInteger).sort((a, c) => a - c).forEach(r => { if (r > from && r <= w) { b += Math.floor((r - from - 1) / k) + 1; from = r; } });
+  return { k, from, b };
+}
+const blockOf = (p, w) => { const s = segOf(p, w); return s.b + Math.floor((w - s.from) / s.k); };
+const weekInBlock = (p, w) => { const s = segOf(p, w); return (w - s.from) % s.k; };
+const recPlanned = (p, w) => (+p.rk || 0) > 0 && weekInBlock(p, w) === +p.rk - 1;
 
 function groupTypeOf(focus) {
   const f = new Set(focus || []);
@@ -311,6 +326,9 @@ function weekPlan(p, st, w) {
   out.sort((a, b2) => a.day - b2.day);
   const r = { w, monday: b.monday, phase: b.phase, rec: b.rec, travel: b.travel, slots: out, dropped: b.dropped, block: b.block };
   if (v24) r.v24 = true;
+  if (w >= legFrom(st)) r.leg26 = true;
+  if (w >= libFrom(st)) r.lib26 = true;
+  if (ov.light) r.light = true;   // v2.6: easy restart after a break ("Welkom terug")
   return r;
 }
 /* v2.4 R1: where does the replacement of a group session go? (coach 03-12-2026)
@@ -362,8 +380,8 @@ function freezeWeeks(p, st, todayNum, isDoneFn) {
     if (cur && cur.upto == null) continue;
     const ov = st.weekOv[w] || {}, b = baseOf(p, st, w);
     if (full) {
-      const k = +p.rk || 0;   // stored without this week's own toggles (recovery, travel): those stay in weekOv and still apply
-      st.weekSnap[w] = { phase: b.phase, rec: k > 0 && w % k === 0, travel: !!p.travelAlways, block: b.block, dropped: b.dropped, slots: b.slots.map(slotBase) };
+      // stored without this week's own toggles (recovery, travel): those stay in weekOv and still apply
+      st.weekSnap[w] = { phase: b.phase, rec: recPlanned(p, w), travel: !!p.travelAlways, block: b.block, dropped: b.dropped, slots: b.slots.map(slotBase) };
     } else {
       const upto = todayNum - b.monday;
       st.weekSnap[w] = { upto, slots: b.slots.filter(s => effDay(ov, s) < upto || isDoneFn(w, s.key)).map(slotBase) };
@@ -533,12 +551,25 @@ function applyRpe(p, logs, type, rpe) {
     if (rpe >= 7 && cur > -1) { p.adj[type] = cur - 1; return 'easier'; }
     return null;
   }
+  if (rpe >= 9 && type === 'LEG' && legPlus(p) > 0) { p.legPlus = legPlus(p) - 1; return 'easier'; }   // v2.6: first undo a "te licht" step
   if (rpe >= 9 && cur > -1) { p.adj[type] = cur - 1; return 'easier'; }
   if (rpe <= 4) {
-    const prev = logs.filter(l => l.type === type).slice(-2, -1)[0];
+    if (logs.length && logs[logs.length - 1].light) return null;   // v2.6: an easy restart week is meant to feel light
+    const prev = logs.filter(l => l.type === type && !l.light).slice(-2, -1)[0];
     if (prev && prev.rpe <= 4 && cur < 1 && effLevel(p, type) < 3) { p.adj[type] = cur + 1; return 'harder'; }
   }
   return null;
+}
+
+/* v2.6.0 F (coach 16-12-2026): "Te licht" after a leg session makes only the legs harder, in one step per tap.
+   Below level 3: the leg level goes up one (same as two light RPEs). At level 3: p.legPlus + 1 (max 2): × 1,1 reps/time per step
+   for exercises without load, and the "heavier weight" cue for loaded ones. First estimate. Returns false when already at the top. */
+const LEG_PLUS_MAX = 2;
+const legPlus = p => Math.max(0, Math.min(LEG_PLUS_MAX, Number.isInteger(p.legPlus) ? p.legPlus : 0));
+function legTooLight(p) {
+  if (effLevel(p, 'LEG') < 3) { p.adj = p.adj || {}; p.adj.LEG = effLevel(p, 'LEG') + 1 - (+p.level || 1); return true; }
+  if (legPlus(p) < LEG_PLUS_MAX) { p.legPlus = legPlus(p) + 1; return true; }
+  return false;
 }
 
 /* ---------- calendar file ---------- */
@@ -633,6 +664,7 @@ const blockLen = p => ((+p.rk || 0) > 0 ? +p.rk : 4);
 /* week phase inside the block: learn / build / challenge / rec */
 function weekPhase(p, plan) {
   if (plan.rec) return 'rec';
+  if (plan.light) return 'back';
   const k = blockLen(p), wib = weekInBlock(p, plan.w), last = (+p.rk || 0) > 0 ? k - 2 : 3;
   return wib === 0 ? 'learn' : wib >= last ? 'challenge' : 'build';
 }
@@ -669,8 +701,17 @@ function extraIdentity(plan, T) {
 /* one pick on a ladder. spec "pat[:uni|:bi][level]|alt…"; o = { level, wide, rot, weekUsed, sesUsed, ctx, allowRepeat } */
 function parseAlt(alt) { const m = /^([a-z-]+)(?::(uni|bi))?(\d)?$/.exec(alt); return { pat: m[1], lat: m[2] || null, lvl: m[3] ? +m[3] : null }; }
 function ladder(pat, lat, ctx) {
-  return EX.filter(e => e.pat === pat && !e.hidden && allowed(e, ctx) && (!lat || (lat === 'uni') === parseDose(e.dose).side));
+  return EX.filter(e => e.pat === pat && !e.hidden && (ctx.lib26 || !e.v26) && allowed(ctx.lib26 ? e : oldEq(e), ctx) && (!lat || (lat === 'uni') === parseDose(e.dose).side));
 }
+/* v2.6.0: which part of the ladder counts? Weights at hand stay the first choice: while a loaded exercise of the pattern is free,
+   the new bodyweight exercises (v26) are left out, so nobody goes from a dumbbell back to bodyweight.
+   D (light): level 1 from the second block: squat and hinge take the loaded exercise of level 2 at most, with a light weight. */
+const LIGHT_PATS = new Set(['squat', 'hinge']);
+function poolFor(free, pat, light) {
+  if (light && LIGHT_PATS.has(pat)) { const l = free.filter(e => isLoaded(e) && e.lvl <= 2); if (l.length) return l; }
+  return free.some(isLoaded) ? free.filter(e => !e.v26) : free;
+}
+const lightLeg = (type, level, plan) => type === 'LEG' && level === 1 && !!plan.lib26 && plan.block >= 1;
 function bandOf(c, lvl, wide) {
   const d = e => Math.abs(e.lvl - lvl) + (e.lvl > lvl ? 0.5 : 0);
   if (wide) { const w = c.filter(e => e.lvl <= lvl && e.lvl >= lvl - 1); if (w.length) return w; }
@@ -683,7 +724,7 @@ function pick2(spec, o) {
     let c = ladder(a.pat, a.lat, o.ctx).filter(e => !o.sesUsed.has(e.id));
     if (!c.length && a.lat) c = ladder(a.pat, null, o.ctx).filter(e => !o.sesUsed.has(e.id));
     const free = skipWeek ? c : c.filter(e => !o.weekUsed.has(e.id));
-    return free.length ? choose(free, a.lvl || o.level) : null;
+    return free.length ? choose(poolFor(free, a.pat, o.light), a.lvl || o.level) : null;
   };
   for (const a of alts) { const e = tryAlt(a); if (e) return { e, pat: a.pat }; }
   for (const a of alts) for (const s of (SISTER[a.pat] || [])) { const b = parseAlt(s); b.lvl = a.lvl; const e = tryAlt(b); if (e) return { e, pat: b.pat, sister: true }; }
@@ -700,13 +741,13 @@ function weekPicks(p, plan) {
   const g = countingGroup(plan), legA = ses.some(x => x.s.type === 'LEG' && (x.id === 'A' || x.id === 'M')) || !!(g && groupTypeOf(g.focus) === 'LEG');
   const weekUsed = new Set(), out = {};
   ses.forEach(x => { out[x.s.key] = specsFor(x.s.type, x.id, style, legA); });
-  const ctx = makeCtx(p, plan.travel);
+  const ctx = makeCtx(p, plan.travel, plan.lib26);
   [true, false].forEach(mustPass => ses.forEach(x => {
     const r = out[x.s.key], level = effLevel(p, x.s.type);
     r.specs.forEach((sp, i) => {
       if (sp.must !== mustPass || r.picks[i] !== undefined) return;
       const anchor = i === 0, rot = hashStr(`${x.s.type}|${x.id}|${i}`) % 997 + (anchor ? Math.floor(plan.block / 2) : plan.block);
-      const pk = pick2(sp.spec, { level, wide: r.intent !== 'A' && r.intent !== 'M' && !anchor, rot, weekUsed, sesUsed: r.used, ctx, allowRepeat: sp.must });
+      const pk = pick2(sp.spec, { level, wide: r.intent !== 'A' && r.intent !== 'M' && !anchor, rot, weekUsed, sesUsed: r.used, ctx, allowRepeat: sp.must, light: lightLeg(x.s.type, level, plan) });
       r.picks[i] = pk || null;
       if (pk) { weekUsed.add(pk.e.id); r.used.add(pk.e.id); }
     });
@@ -769,7 +810,7 @@ function buildSession(p, st, plan, slot, opts = {}) {
 function doseFactor2(p, plan, type, wibOverride) {
   let f = 1;
   if (type === 'CORE' || type === 'LEG') f = [1, 1.15, 1.3, 1.4, 1.5][Math.min(4, wibOverride ?? weekInBlock(p, plan.w))];
-  if (plan.rec && plan.phase !== 'race' && wibOverride == null) f = 0.85;
+  if (((plan.rec && plan.phase !== 'race') || (plan.light && type !== 'MOB')) && wibOverride == null) f = 0.85;
   if (plan.phase === 'offseason') f *= 0.9;
   if (plan.phase === 'inseason') f *= 0.95;
   if (plan.phase === 'taper') f *= 0.75;
@@ -781,7 +822,7 @@ function buildSessionV2(p, st, plan, slot, opts = {}) {
   const type = slot.type, ov = (st.weekOv && st.weekOv[plan.w]) || {};
   const dur = +(opts.dur || (ov.dur && ov.dur[slot.key]) || capDur(p.dur || 30, plan.phase, type));
   const travel = opts.travel ?? plan.travel;
-  const ctx = makeCtx(p, travel), level = effLevel(p, type), style = styleFor(plan.phase, plan.block, p, plan.monday);
+  const ctx = makeCtx(p, travel, plan.lib26), level = effLevel(p, type), style = styleFor(plan.phase, plan.block, p, plan.monday);
   const wk = weekPicks(p, plan), wph = weekPhase(p, plan);
   const routine = String(slot.key).startsWith('R-');
   const swaps = (ov.swaps && ov.swaps[slot.key]) || {};
@@ -802,7 +843,7 @@ function buildSessionV2(p, st, plan, slot, opts = {}) {
       [true, false].forEach(mustPass => r.specs.forEach((sp, i) => {
         if (sp.must !== mustPass || r.picks[i] !== undefined) return;
         const anchor = i === 0, rot = hashStr(`${type}|${ident}|${i}`) % 997 + (anchor ? Math.floor(plan.block / 2) : plan.block);
-        const pk = pick2(sp.spec, { level, wide: r.intent !== 'A' && r.intent !== 'M' && !anchor, rot, weekUsed: used, sesUsed: r.used, ctx, allowRepeat: sp.must });
+        const pk = pick2(sp.spec, { level, wide: r.intent !== 'A' && r.intent !== 'M' && !anchor, rot, weekUsed: used, sesUsed: r.used, ctx, allowRepeat: sp.must, light: lightLeg(type, level, plan) });
         r.picks[i] = pk || null; if (pk) { used.add(pk.e.id); r.used.add(pk.e.id); }
       }));
       r.main = r.specs.map((sp, i) => r.picks[i] ? { ...r.picks[i], must: sp.must } : null).filter(Boolean);
@@ -813,18 +854,22 @@ function buildSessionV2(p, st, plan, slot, opts = {}) {
     const sides = sidePicks(type, ident, level, plan, ctx, r.main.map(x => x.e.id));
     const wuAll = sides.wu.map(x => mk(x.e, x.pat, parseDose(x.e.dose)));
     const cdAll = sides.cd.map(x => mk(x.e, x.pat, parseDose(x.e.dose)));
+    const plus = type === 'LEG' && plan.leg26 ? legPlus(p) : 0;   // v2.6 F
     const mainFor = f => r.main.map(x => {
       const e = x.e, loaded = isLoaded(e);
       const ff = loaded && f > 1.15 ? 1.15 : f;   // loaded: reps stop at × 1,15, the load goes up instead
       const dose = scaleDose(parseDose(e.dose), ff * mult);
       let cue = null;
       if (x.rep) cue = dose.k === 't' ? 'cue_rep_t' : 'cue_rep_r';
-      else if (loaded) cue = wph === 'rec' ? 'cue_load_rec' : wph === 'challenge' ? 'cue_load_up' : 'cue_load_rir';
+      else if (loaded) cue = wph === 'rec' ? 'cue_load_rec' : wph === 'back' ? 'cue_load_back' : lightLeg(type, level, plan) ? 'cue_load_light'
+        : wph === 'challenge' || (plus && wph === 'build') ? 'cue_load_up' : 'cue_load_rir';
+      // C: the Bulgarian split squat takes turns with the weighted lunges; with weights at hand they are held here too
+      else if (plan.lib26 && e.eqV25 && wph !== 'rec' && wph !== 'back' && ['db', 'kb'].some(q => ctx.eq.has(q))) cue = 'cue_hold_load';
       return mk(e, x.pat, dose, { must: x.must, ...(cue ? { cue } : {}), ...(x.rep ? { rep: true } : {}), ...(x.sister ? { sister: true } : {}) });
     });
     const start = STR_START[dur] || STR_START[30];
     const nMust = r.main.filter(x => x.must).length;
-    const fit = (f, rounds0) => {
+    const fit = (f, rounds0, rMin = 1) => {
       const mainAll = mainFor(f);
       let cfg = { ...start, n: Math.max(nMust, Math.min(start.n, mainAll.length)), r: rounds0 };
       const est = c => {
@@ -836,7 +881,7 @@ function buildSessionV2(p, st, plan, slot, opts = {}) {
       // then the planned number of rounds, then more exercises; shorter warm-up/cool-down only if needed
       const rMax = 4, nMax = Math.max(nMust, Math.min(mainAll.length, 8));
       const pickBest = (wu, cd) => { let best = null;
-        for (let r = 1; r <= rMax; r++) for (let n = Math.min(nMust, mainAll.length); n <= nMax; n++) {
+        for (let r = rMin; r <= rMax; r++) for (let n = Math.min(nMust, mainAll.length); n <= nMax; n++) {
           const c = { ...cfg, wu, cd, r, n }, e = est(c), off = e > dur + 2 ? (e - dur) * 2 : e < dur - 3 ? dur - e : 0;
           const score = off * 10 + Math.abs(r - rounds0) + (nMax - n) * 0.3;
           if (!best || score < best.score) best = { c, e, score };
@@ -844,16 +889,28 @@ function buildSessionV2(p, st, plan, slot, opts = {}) {
       let best = pickBest(cfg.wu, cfg.cd);
       for (let wu = cfg.wu, cd = cfg.cd; best.e > dur + 2 && (wu > 2 || cd > 1);) { if (wu > 2) wu--; else cd--; best = pickBest(wu, cd); }
       cfg = best.c;
-      return { cfg, mainAll };
+      return { cfg, mainAll, e: best.e };
+    };
+    /* v2.6.0 A: a build week of a leg session never has fewer rounds than week 1 of the block. The time is found by dropping an
+       optional exercise (or some warm-up/cool-down); if even that is not enough, the reps grow a little less. */
+    const fitWeek = (wib, rounds0) => {
+      const f = doseFactor2(p, plan, type, wib);
+      if (!(type === 'LEG' && plan.leg26)) return fit(f, rounds0);
+      const f1 = doseFactor2(p, plan, type, 0), r1 = fit(f1, rounds0).cfg.r;
+      const search = (from, to, rMin) => { for (let x = from; x > to + 0.001; x -= 0.05) { const b = fit(x, rounds0, rMin); if (b.e <= dur + 2) return { ...b, x }; } return null; };
+      const base = search(f, f1, r1) || { ...fit(f1, rounds0, r1), x: f1 };
+      // F: a "te licht" step adds reps on top of that session and never takes a round away
+      return (plus && wib > 0 && search(base.x * (1 + 0.1 * plus), base.x, base.cfg.r)) || base;
     };
     const r0 = (plan.phase === 'taper' || plan.phase === 'race') ? Math.max(1, start.r - 1) : start.r;
     let cfg, mainAll;
-    if (plan.rec && plan.phase !== 'race') {
+    if ((plan.rec && plan.phase !== 'race') || plan.light) {
       // R5: the exercises (and their number) of the week before, one round fewer, × 0,85, nothing added
-      const prev = fit(doseFactor2(p, plan, type, Math.max(0, weekInBlock(p, plan.w) - 1)), r0);
+      // v2.6: an easy restart week works the same way, seen from week 1 of the block
+      const prev = fitWeek(plan.rec ? Math.max(0, weekInBlock(p, plan.w) - 1) : 0, r0);
       cfg = { ...prev.cfg }; if (cfg.r > 1) cfg.r--; else if (cfg.n > nMust) cfg.n--;   // already 1 round (short session): one optional exercise fewer
       mainAll = mainFor(doseFactor2(p, plan, type));
-    } else ({ cfg, mainAll } = fit(doseFactor2(p, plan, type), r0));
+    } else ({ cfg, mainAll } = plan.rec ? fit(doseFactor2(p, plan, type), r0) : fitWeek(weekInBlock(p, plan.w), r0));
     blocks.push({ k: 'wu', rounds: 1, rest: 0, items: wuAll.slice(0, cfg.wu) });
     blocks.push({ k: 'main', rounds: cfg.r, rest, roundRest: rest + 30, items: mainAll.slice(0, cfg.n) });
     blocks.push({ k: 'cd', rounds: 1, rest: 0, items: cdAll.slice(0, cfg.cd) });
