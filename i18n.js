@@ -363,3 +363,41 @@ Object.assign(I18N.en, {
   rst_btn: 'Restart plan', rst_q: 'Sure? Tap again to restart', rst_done: 'New block started from {d}.', rst_this: 'this week', rst_next: 'next week (Monday {d})',
   rst_on: 'New block started in week {n}.', rst_undo: 'Undo the restart', rst_undone: 'Restart undone.'
 });
+
+/* ---------- v2.7.0: continue a session, restore at the start, pain, what was done ---------- */
+Object.assign(I18N.nl, {
+  gs_title: 'Verder waar je was?', gs_lead: '{t} van vandaag, laatst bewaard om {h}. Je was bij oefening {a} van {b}: {x}.', gs_at: 'Je was bij oefening {a} van {b}: {x}.',
+  gs_go: 'Ga verder', gs_save: 'Bewaar als gedaan', gs_drop: 'Weggooien', gs_new: 'Begin opnieuw', gs_dropped: 'Weggegooid.',
+  gs_fin: 'Je sessie is nog niet bewaard', gs_fin_d: '{t} van vandaag, klaar om {h}.', g_nothing: 'Je deed geen oefeningen, dus er is niets bewaard.',
+  wz_restore: 'Ik heb al een back-up', wz_restore_d: 'Kies je back-upbestand, of plak je gekopieerde back-up. Je plan en je sessies staan dan meteen op deze telefoon.',
+  g_pain: 'Pijn', pn_title: 'Pijn bij {x}?', pn_lead: 'Spiervermoeidheid is geen pijn. Kies wat je voelt in je gewricht of rug. Je sessie staat op pauze.',
+  pn_ok: '0–3 · Ga verder', pn_ok_d: 'Met een lichter gewicht of een kleinere beweging', pn_swap: '4–10 · Wissel deze oefening', pn_swap_d: 'Kies een alternatief voor vandaag',
+  pn_skip: '4–10 · Sla deze oefening over', pn_skip_d: 'Ook in de volgende rondes', pn_none: 'Toch geen pijn',
+  pn_again: 'Dit is de tweede keer in 4 weken dat {x} pijn doet. Praat erover met je coach of kinesitherapeut.', pn_never: 'Plan {x} niet meer in',
+  unblock: 'Weer inplannen', unblock_d: 'Deze oefening staat op "niet meer plannen".', unblock_ok: 'De oefening kan weer in je sessies komen.',
+  dn_what: 'Wat je deed', dn_part: '{a} van {b} gedaan.', dn_notdone: 'Niet gedaan', dn_times: '{n} rondes', dn_more: 'en {n} andere', dn_more1: 'en 1 andere', dn_swapped: 'Gewisseld: {a} → {b}.', dn_pain: 'Pijn: {x} (meer dan 3 op 10)'
+});
+Object.assign(I18N.en, {
+  gs_title: 'Continue where you were?', gs_lead: '{t} of today, last saved at {h}. You were at exercise {a} of {b}: {x}.', gs_at: 'You were at exercise {a} of {b}: {x}.',
+  gs_go: 'Continue', gs_save: 'Save as done', gs_drop: 'Throw away', gs_new: 'Start again', gs_dropped: 'Thrown away.',
+  gs_fin: 'Your session is not saved yet', gs_fin_d: '{t} of today, finished at {h}.', g_nothing: 'You did no exercises, so nothing was saved.',
+  wz_restore: 'I already have a back-up', wz_restore_d: 'Pick your back-up file, or paste your copied back-up. Your plan and sessions are then on this phone right away.',
+  g_pain: 'Pain', pn_title: 'Pain with {x}?', pn_lead: 'Tired muscles are not pain. Choose what you feel in your joint or back. Your session is paused.',
+  pn_ok: '0–3 · Keep going', pn_ok_d: 'With a lighter weight or a smaller movement', pn_swap: '4–10 · Swap this exercise', pn_swap_d: 'Pick an alternative for today',
+  pn_skip: '4–10 · Skip this exercise', pn_skip_d: 'In the next rounds too', pn_none: 'No pain after all',
+  pn_again: 'This is the second time in 4 weeks that {x} hurts. Talk to your coach or physiotherapist.', pn_never: 'Stop planning {x}',
+  unblock: 'Plan it again', unblock_d: 'This exercise is set to "never show again".', unblock_ok: 'The exercise can come back in your sessions.',
+  dn_what: 'What you did', dn_part: '{a} of {b} done.', dn_notdone: 'Not done', dn_times: '{n} rounds', dn_more: 'and {n} others', dn_more1: 'and 1 other', dn_swapped: 'Swapped: {a} → {b}.', dn_pain: 'Pain: {x} (above 3 out of 10)'
+});
+
+/* ---------- v2.8.0: weights ---------- */
+Object.assign(I18N.nl, {
+  kg_hdr: 'Gewicht (mag leeg blijven)', kg_hint: 'Wat er op één dumbbell of kettlebell staat.', kg_hint_gym: 'Barbell of toestel: het totaal.', kg_last: 'Vorige keer {n} kg', kg_done: 'Gewicht',
+  kg_up: 'Vorige keer {n} kg. Neem vandaag iets zwaarder, nog 1–2 herhalingen over', kg_rir: 'Vorige keer {n} kg. Je houdt nog 2–3 herhalingen over',
+  kg_bad: 'Vul een gewicht in van 0,5 tot 300 kg, of laat het vak leeg.'
+});
+Object.assign(I18N.en, {
+  kg_hdr: 'Weight (may stay empty)', kg_hint: 'What it says on one dumbbell or kettlebell.', kg_hint_gym: 'Barbell or machine: the total.', kg_last: 'Last time {n} kg', kg_done: 'Weight',
+  kg_up: 'Last time {n} kg. Go a little heavier today, 1–2 reps in reserve', kg_rir: 'Last time {n} kg. Keep 2–3 reps in reserve',
+  kg_bad: 'Enter a weight from 0,5 to 300 kg, or leave the field empty.'
+});

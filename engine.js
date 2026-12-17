@@ -40,6 +40,10 @@ const BASE4_V24 = ['LEG', 'CORE', 'MOB', 'LEG'];
    Missing S.grpFrom / S.prioFrom = data from before v2.4: the old rules (the app sets both at start-up / at the wizard). */
 const grpFrom = st => (st && Number.isInteger(st.grpFrom) ? st.grpFrom : Infinity);
 const prioFrom = st => (st && Number.isInteger(st.prioFrom) ? st.prioFrom : Infinity);
+/* v2.8.0 (Vic 16-12-2026, D6): in season at 2 sessions a week = legs + core (as in winter) instead of core + mobility, so every week
+   has one leg session; 3, 4 and 5 a week already had one. st.seaFrom = first plan week with it; earlier weeks stay as they were. */
+const SEASON2_V28 = ['LEG', 'CORE'];
+const seaFrom = st => (st && Number.isInteger(st.seaFrom) ? st.seaFrom : Infinity);
 const MK_NONE_PHASES = ['taper', 'race', 'offseason'];
 /* v2.6.0 (coach 16-12-2026), leg sessions that challenge more:
    st.legFrom = first plan week with rule A (a build week never has fewer rounds than week 1 of the block) and the "te licht" steps;
@@ -231,7 +235,8 @@ function computeBase(p, st, w) {
   const rec = isRecovery(p, st, w);
   const ov = st.weekOv[w] || {};
   const N = Math.max(2, Math.min(5, +p.perWeek || 3));
-  let types = phase === 'base' && N === 4 && w >= prioFrom(st) ? [...BASE4_V24] : PRIORITY[phase].slice(0, N);
+  let types = phase === 'base' && N === 4 && w >= prioFrom(st) ? [...BASE4_V24]
+    : phase === 'inseason' && N === 2 && w >= seaFrom(st) ? [...SEASON2_V28] : PRIORITY[phase].slice(0, N);
   // v2.4: from grpFrom "group off" no longer re-plans the week from the priority list (F2); weekPlan removes the group
   // and adds the replacement instead, so the rest of the week stays as it was
   const g = p.group && p.group.on && (w >= grpFrom(st) || !ov.groupOff) ? { day: +p.group.day, focus: ov.groupFocus || p.group.focus || [] } : null;
@@ -554,8 +559,9 @@ function applyRpe(p, logs, type, rpe) {
   if (rpe >= 9 && type === 'LEG' && legPlus(p) > 0) { p.legPlus = legPlus(p) - 1; return 'easier'; }   // v2.6: first undo a "te licht" step
   if (rpe >= 9 && cur > -1) { p.adj[type] = cur - 1; return 'easier'; }
   if (rpe <= 4) {
-    if (logs.length && logs[logs.length - 1].light) return null;   // v2.6: an easy restart week is meant to feel light
-    const prev = logs.filter(l => l.type === type && !l.light).slice(-2, -1)[0];
+    // v2.6: an easy restart week is meant to feel light; v2.7 (noUp): less than half done, or pain, says nothing about the level
+    if (logs.length && (logs[logs.length - 1].light || logs[logs.length - 1].noUp)) return null;
+    const prev = logs.filter(l => l.type === type && !l.light && !l.noUp).slice(-2, -1)[0];
     if (prev && prev.rpe <= 4 && cur < 1 && effLevel(p, type) < 3) { p.adj[type] = cur + 1; return 'harder'; }
   }
   return null;

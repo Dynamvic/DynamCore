@@ -1,7 +1,7 @@
 'use strict';
 /* DynamCore – user interface. Data: exercises.js, engine.js, i18n.js. Everything is stored on this phone only. */
 
-const VERSION = '2.6.0';
+const VERSION = '2.8.0';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -29,7 +29,8 @@ let S = Object.assign({ weekOv: {}, logs: [], tests: [], suggest: null, hideInst
    gets both from week 1. A week from grpFrom with "geen groepssessie" set by an older version gets its replacement once.
    v2.6 (data version 6, coach 16-12-2026): S.legFrom = first plan week in which leg sessions never drop a round in a build week
    = next week; S.libFrom = first week with the new leg exercises (and light weights at level 1) = start of the next block, so
-   the exercises of the running block stay. A new plan gets both from week 1; "Herstart plan" brings both to the restart week. */
+   the exercises of the running block stay. A new plan gets both from week 1; "Herstart plan" brings both to the restart week.
+   v2.8 (data version 7, Vic 16-12-2026): S.seaFrom = first plan week with legs + core in season at 2 sessions a week = next week. */
 const nextBlockWeek = cw => { if (cw < 1) return 1; let w = cw + 1; while (weekInBlock(P, w) !== 0) w++; return w; };
 function firstV2Week() {
   const started = (S.logs || []).some(l => l && l.type && l.type !== 'GROUP');
@@ -44,7 +45,7 @@ function migrateData() {
   if (P && !Array.isArray(P.pauses)) P.pauses = [];
   if (!S.blkSwaps || typeof S.blkSwaps !== 'object' || Array.isArray(S.blkSwaps)) S.blkSwaps = {};
   if (!Array.isArray(S.morn)) S.morn = [];   // v2.5.0: days with a morning stretch
-  if (!P || !P.start) { S.dataV = 6; if (!Number.isFinite(S.engFrom)) S.engFrom = 1; ['grpFrom', 'prioFrom', 'legFrom', 'libFrom'].forEach(k => { if (!Number.isInteger(S[k])) S[k] = 1; }); return; }
+  if (!P || !P.start) { S.dataV = 7; if (!Number.isFinite(S.engFrom)) S.engFrom = 1; ['grpFrom', 'prioFrom', 'legFrom', 'libFrom', 'seaFrom'].forEach(k => { if (!Number.isInteger(S[k])) S[k] = 1; }); return; }
   repairSnaps(S, isDone);
   if (P.paused != null) { const wp = planWeekOf(P, P.paused); Object.keys(S.weekSnap).forEach(k => { if (+k > wp) delete S.weekSnap[k]; }); }
   routinesByDate();
@@ -64,6 +65,11 @@ function migrateData() {
     if (!Number.isInteger(S.legFrom)) S.legFrom = cw < 1 ? 1 : cw + 1;
     if (!Number.isInteger(S.libFrom)) S.libFrom = nextBlockWeek(cw);
     S.dataV = 6; if (P.icuKey) S.icuResend = true;   // future leg sessions change: re-send the plan once
+  }
+  if ((S.dataV || 0) < 7 || !Number.isInteger(S.seaFrom)) {
+    const cw = planWeekOf(P, today());
+    if (!Number.isInteger(S.seaFrom)) S.seaFrom = cw < 1 ? 1 : cw + 1;
+    S.dataV = 7; if (P.icuKey && +P.perWeek === 2) S.icuResend = true;   // only plans with 2 sessions a week can change
   }
 }
 /* ---------- v2.6.0: back after a break, restart (coach 16-12-2026) ----------
@@ -289,6 +295,7 @@ function vWizard() {
   let body = '';
   if (st.intro) body = `<picture class="logo-big"><source srcset="icons/logo-light.png" media="(prefers-color-scheme: dark)"><img src="icons/logo-dark.png" alt="DynamVic Cycling coach"></picture>
     <p class="lead">${t('wz_lead')}</p>${field(d, 'lang')}
+    <div class="row"><button type="button" class="btn quiet" data-act="wzrestore">${t('wz_restore')}</button></div>
     <div class="card notice"><h3>${t('wz_disclaimer_title')}</h3><p>${t('disclaimer')}</p>
     <label class="check"><input type="checkbox" id="f-accept" data-field="accepted" ${d.accepted ? 'checked' : ''}><span>${t('wz_accept')}</span></label></div>`;
   else if (st.level) {
@@ -356,7 +363,9 @@ function vWeek() {
     <button class="iconbtn" data-act="wk" data-d="1" aria-label="${t('wk_next')}">${IC.right}</button></section>`;
   // v2.6: after a break the choice comes first (one main button on the screen); the sessions stay in the day list below
   const wb = w === cw ? welcomeCard() : '';
-  if (w === cw) html += wb || todayCard(plan);
+  const gs = w === cw ? gsGet() : null;   // v2.7: an interrupted session comes first; its own today card is then not repeated
+  if (gs) html = html.replace('<section class="weekhead">', gsCard(gs) + '<section class="weekhead">');
+  if (w === cw) html += wb || (gs && !gs.s.routine && gs.s.w === w && todayKey(plan) === gs.s.key ? '' : todayCard(plan));
   html += accExpiryWarning() + backupReminder();
   if (cw < 1 && w === 1) html += `<div class="card"><p>${t('not_started', { d: DN.fmtY(startNum(P)) })}</p></div>`;
   if (S.suggest && S.suggest !== P.level) html += `<div class="card ok"><p>${t('suggest_level', { l: S.suggest, name: t('lvl_' + S.suggest) })}</p><div class="row"><button class="btn primary" data-act="acceptlvl">${t('accept')}</button><button class="btn quiet" data-act="declinelvl">${t('decline')}</button></div></div>`;
@@ -383,6 +392,7 @@ function vWeek() {
    Rest day / all done: a line with the next open session of this week (no Start). Group session: only "Gedaan".
    Missed sessions of earlier days are not repeated here (they stay in the day list). */
 const openSlot = (w, s) => !s.skipped && !s.paused && !isDone(w, s.key);
+const todayKey = plan => { const d = today() - plan.monday, s = plan.slots.filter(x => x.day === d && openSlot(plan.w, x))[0]; return s ? s.key : null; };
 function todayCard(plan) {
   const w = plan.w, d = today() - plan.monday; if (d < 0 || d > 6 || P.paused) return '';
   const todays = plan.slots.filter(s => s.day === d), open = todays.filter(s => openSlot(w, s));
@@ -532,7 +542,7 @@ function vSession() {
   if (ses.test && !testDone(plan.w)) html += `<div class="card"><p><b>${t('with_test')}</b> <a href="#progress" data-act="gotest" data-w="${plan.w}">${t('go_test')}</a></p></div>`;
   if (ses.travel) html += `<p class="small muted">${t('travel_on')}</p>`;
   html += ses.blocks.map(b => `<section class="blk"><div class="bh"><span>${t('blk_' + b.k)}</span>${b.rounds > 1 || b.rest ? `<span class="muted">${restLine(b, ' · ')}</span>` : ''}</div>
-    <ol class="ex">${b.items.map(i => `<li><button class="exr" data-act="exinfo" data-id="${i.id}"><span class="n">${esc(exName(i.id))}${i.cue ? `<small class="cue">${esc(t(i.cue))}</small>` : ''}</span><span class="dose">${fmtDose(i.dose)}</span></button>${r.routine || ses.logged ? '' : `<button class="iconbtn sm" data-act="swapsheet" data-id="${i.id}" data-orig="${i.orig}" aria-label="${t('swap')}">${IC.swap}</button>`}</li>`).join('')}</ol></section>`).join('');
+    <ol class="ex">${b.items.map(i => `<li><button class="exr" data-act="exinfo" data-id="${i.id}"><span class="n">${esc(exName(i.id))}${i.cue ? `<small class="cue">${esc(ses.logged ? t(i.cue) : cueText(i.id, i.cue))}</small>` : ''}</span><span class="dose">${fmtDose(i.dose)}</span></button>${r.routine || ses.logged ? '' : `<button class="iconbtn sm" data-act="swapsheet" data-id="${i.id}" data-orig="${i.orig}" aria-label="${t('swap')}">${IC.swap}</button>`}</li>`).join('')}</ol></section>`).join('');
   const done = !r.routine && isDone(plan.w, slot.key);
   // v2.2: Start stays visible at the bottom of the screen (sticky above the tab bar); the Intervals.icu text is folded
   html += (done ? doneBlock(plan.w, slot.key, ses.type) : '') + `<div class="stickbar"><button class="btn wide big" data-act="guided">${IC.play}<span>${t('start_guided')}</span></button></div>
@@ -675,7 +685,7 @@ function exCard(e, inLib) {
   const fig = inLib && ANIMV.has(e.id) ? `<button type="button" class="animbtn" data-act="animplay" aria-label="${t('anim_play')} · ${esc(e.n[L])}" aria-pressed="false">${ANIMV.svg(e.id, 'still')}<span class="playic">${IC.play}</span></button>` : ANIMV.svg(e.id, 'cue');   // v2.3: exercise sheet = option C
   return `<div class="exc">${fig}${ANIMV.isFront(e.id) ? `<small class="muted">${t('front_view')}</small>` : ''}<div class="h"><b>${esc(e.n[L])}</b>${lvlDots(e.lvl)}</div>
     <p class="why">${esc(e.why[L])}</p><ul>${e.cue[L].map(c => `<li>${esc(c)}</li>`).join('')}</ul>
-    <dl class="kv sm"><dt>${t('fault')}</dt><dd>${esc(e.fault[L])}</dd><dt>${t('equipment')}</dt><dd>${e.eq.length ? e.eq.map(x => t('eq_' + x)).join(' / ') : '–'}</dd>${e.avoid.length ? `<dt>${t('not_with')}</dt><dd class="${warn.length ? 'warn' : ''}">${e.avoid.map(a => t('cmp_' + a)).join(', ')}</dd>` : ''}</dl></div>`;
+    <dl class="kv sm"><dt>${t('fault')}</dt><dd>${esc(e.fault[L])}</dd><dt>${t('equipment')}</dt><dd>${e.eq.length ? e.eq.map(x => t('eq_' + x)).join(' / ') : '–'}</dd>${e.avoid.length ? `<dt>${t('not_with')}</dt><dd class="${warn.length ? 'warn' : ''}">${e.avoid.map(a => t('cmp_' + a)).join(', ')}</dd>` : ''}</dl>${(P && P.blocked || []).includes(e.id) ? `<p class="small">${t('unblock_d')}</p><button class="btn quiet" data-act="unblock" data-id="${e.id}">${t('unblock')}</button>` : ''}</div>`;
 }
 function vLibrary() {
   const cats = ['all', 'core', 'hips', 'legs', 'upper', 'stab', 'power', 'mob', 'roll'];
@@ -840,30 +850,134 @@ function speak(text) {
 async function wake() { try { if ('wakeLock' in navigator) G.lock = await navigator.wakeLock.request('screen'); } catch (e) { } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('#guided').hidden) wake(); });
 
-function buildSteps(ses) {
+/* every exercise of the session in order, once per round; ex = its number in the counter "6/18" */
+function sesList(ses) { const all = []; ses.blocks.forEach(b => { for (let r = 0; r < b.rounds; r++) b.items.forEach(it => all.push({ b, r, it, ex: all.length + 1 })); }); return all; }
+/* drop (v2.7) = [[id, from]]: exercises left out from that number on because of pain; the numbering stays */
+function buildSteps(ses, drop = []) {
   const steps = [{ kind: 'ready', dur: 10 }];
-  const all = [];
-  ses.blocks.forEach(b => { for (let r = 0; r < b.rounds; r++) b.items.forEach((it, i) => all.push({ b, r, i, it })); });
+  const all = sesList(ses).filter(x => !drop.some(([id, from]) => x.it.id === id && x.ex >= from));
   all.forEach((x, n) => {
-    const { b, r, i, it } = x, d = it.dose;
+    const { b, r, it } = x, d = it.dose;
     const sides = d.side ? ['L', 'R'] : [null];
     sides.forEach((sd, si) => {
       const timed = d.k === 't' || d.k === 'b';
-      steps.push({ kind: 'work', id: it.id, dose: d, side: sd, timed, dur: d.k === 't' ? d.n : d.k === 'b' ? d.n * 10 : 0, blk: b.k, round: r + 1, rounds: b.rounds, cue: it.cue || null, ex: n + 1 });
+      steps.push({ kind: 'work', id: it.id, dose: d, side: sd, timed, dur: d.k === 't' ? d.n : d.k === 'b' ? d.n * 10 : 0, blk: b.k, round: r + 1, rounds: b.rounds, cue: it.cue || null, ex: x.ex });
       if (sd === 'L') steps.push({ kind: 'switch', dur: timed ? 5 : 3 });
     });
     const nxt = all[n + 1];
     if (!nxt) return;
-    const lastInRound = i === b.items.length - 1;
+    const lastInRound = nxt.r !== r;
     if (b.rest && nxt.b === b) steps.push({ kind: 'rest', dur: lastInRound ? b.roundRest : b.rest, next: nxt.it });
     else steps.push({ kind: 'rest', dur: nxt.b !== b ? 15 : 5, next: nxt.it, short: true });
   });
   return steps;
 }
-function startGuided(r) {
+/* ---------- v2.7.0: what was really done, continue after an interruption, pain (coach 16-12-2026) ----------
+   G.dn = done work steps ("ex" + side): "Klaar", a finished timer, or a timer skipped after at least half of the time.
+   dc:guided = the running session, saved at every step: position, done steps, pain, minutes. Kept until it is saved or thrown away,
+   at most until midnight. Not part of the back-up. */
+const stepKey = s => s.ex + (s.side || '');
+function markStep(how) {
+  const s = G.steps[G.i]; if (!s || s.kind !== 'work') return;
+  const left = s.dur ? (G.paused ? G.left : G.end - Date.now()) : 0;
+  if (how === 'done' || (s.timed && left <= s.dur * 500)) G.dn[stepKey(s)] = 1; else delete G.dn[stepKey(s)];
+}
+/* { d: done, n: total, sk: [[id, times not done]] } */
+function guidedPart(ses, dn) {
+  const all = sesList(ses), sk = {}; let d = 0;
+  all.forEach(x => { if (dn[x.ex] || dn[x.ex + 'L'] || dn[x.ex + 'R']) d++; else sk[x.it.id] = (sk[x.it.id] || 0) + 1; });
+  return { d, n: all.length, sk: Object.entries(sk) };
+}
+const guidedMs = () => Math.max(0, Date.now() - G.t0 - G.pms - (G.paused && G.ps ? Date.now() - G.ps : 0));
+function gsSave(fin) {
+  if (!G.r || (G.done && !fin)) return;
+  const s = G.steps[Math.min(G.i, G.steps.length - 1)], w = s && s.kind === 'work' ? s : G.steps.slice(G.i).find(x => x.kind === 'work');
+  const n = new Date();
+  store.set('guided', { v: 1, d: today(), at: `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`, s: G.s, ses: packSes(G.r.ses), ex: w ? w.ex : G.exTotal, side: w && w.side || null, n: G.exTotal,
+    id: w ? w.id : null, dn: G.dn, drop: G.drop, pain: G.pain, sw: G.sw, ms: guidedMs(), ...(fin ? { fin } : {}) });
+}
+const gsClear = () => { try { localStorage.removeItem('dc:guided'); } catch (e) { } };
+/* the saved session, when it can still be continued today; anything else (older day, damaged, already saved, no longer planned) is removed */
+function gsGet() {
+  const g = store.get('guided', null); if (!g) return null;
+  try {
+    const o = x => x && typeof x === 'object' && !Array.isArray(x);
+    if (!P || P.paused != null || !$('#guided').hidden || g.d !== today() || !o(g.s) || !o(g.ses) || !o(g.dn) || !Array.isArray(g.drop) || !Array.isArray(g.pain) || !Array.isArray(g.sw) || !Number.isInteger(g.ex) || !Number.isFinite(g.ms)) throw 0;
+    if (!g.s.routine && isDone(g.s.w, g.s.key)) throw 0;
+    const keep = UI.sess; UI.sess = { ...g.s }; const r = resolveSession(); UI.sess = keep;
+    const ses = r && unpackSes(g.ses, r.ses); if (!ses) throw 0;
+    g.r = { ...r, ses: { ...ses, type: r.ses.type, logged: false } }; return g;
+  } catch (e) { if (g.d !== today() || $('#guided').hidden) gsClear(); return null; }
+}
+function gsCard(g) {
+  const ty = g.s.routine === 'MORN' ? t('type_MORN') : t('type_' + g.r.ses.type);
+  return `<section class="card notice gsc"><h3>${t(g.fin ? 'gs_fin' : 'gs_title')}</h3><p>${g.fin ? t('gs_fin_d', { t: ty, h: g.at }) : t('gs_lead', { t: ty, h: g.at, a: g.ex, b: g.n, x: esc(g.id ? exName(g.id) : '') })}</p>
+    <div class="row">${g.fin ? '' : `<button class="btn primary" data-act="gsgo">${t('gs_go')}</button>`}<button class="btn ${g.fin ? 'primary' : 'quiet'}" data-act="gssave">${t('gs_save')}</button><button class="btn quiet" data-act="gsdrop">${t('gs_drop')}</button></div></section>`;
+}
+function gsLoad(g) {
+  UI.sess = { ...g.s }; G.s = { ...g.s }; G.r = g.r; G.dn = g.dn; G.drop = g.drop; G.pain = g.pain; G.sw = g.sw;
+  G.exTotal = g.n; G.t0 = Date.now() - g.ms; G.pms = 0; G.ps = 0; G.paused = false; G.done = false; G.fin = g.fin || 0;
+}
+/* go to exercise number ex (or the first one after it) with the normal 10 s "Maak je klaar" in front */
+function gotoEx(ex, side) {
+  G.steps = buildSteps(G.r.ses, G.drop);
+  let i = G.steps.findIndex(x => x.kind === 'work' && x.ex === ex && (!side || x.side === side)); if (i < 0) i = G.steps.findIndex(x => x.kind === 'work' && x.ex >= ex);
+  if (i < 0) { G.i = G.steps.length; return false; }
+  if (i > 1) G.steps.splice(i, 0, { kind: 'ready', dur: 10 }); G.i = i > 1 ? i : 0;
+  return true;
+}
+/* tapping Start while the same session was interrupted today: ask first */
+function askStart(r) {
+  const g = r && gsGet(), same = g && !g.fin && JSON.stringify([g.s.w, g.s.key, g.s.routine]) === JSON.stringify([UI.sess.w, UI.sess.key, UI.sess.routine]);
+  if (!same || g.ex < 2) return startGuided(r);
+  sheet(`<h3>${t('gs_title')}</h3><p>${t('gs_at', { a: g.ex, b: g.n, x: esc(g.id ? exName(g.id) : '') })}</p><div class="sheetact"><div class="row"><button class="btn primary" data-act="gsgo">${t('gs_go')}</button><button class="btn quiet" data-act="gsnew">${t('gs_new')}</button></div></div>`);
+}
+/* pain (limit = the 3 out of 10 of the disclaimer): continue, swap for today, or leave out in all rounds still to come */
+function painSheet() {
+  const s = G.steps[G.i]; if (!s || s.kind !== 'work' || G.done) return;
+  UI.gAsk = { wasPaused: G.paused }; gPause(); render();
+  const b = (act, h, d) => `<button class="chip" data-act="${act}"><b>${t(h)}</b><br><small>${t(d)}</small></button>`;
+  sheet(`<h3>${t('pn_title', { x: esc(exName(s.id)) })}</h3><p class="small muted">${t('pn_lead')}</p><div class="chips col pnc">${b('pnok', 'pn_ok', 'pn_ok_d')}${b('pnswap', 'pn_swap', 'pn_swap_d')}${b('pnskip', 'pn_skip', 'pn_skip_d')}</div>
+    <div class="sheetact"><div class="row"><button class="btn quiet" data-act="pnok">${t('pn_none')}</button></div></div>`);
+}
+function painSwapList() {
+  const s = G.steps[G.i], inSes = new Set(G.r.ses.blocks.flatMap(b => b.items.map(i => i.id)));
+  const opts = swapOptions(P, s.id, G.r.ses.level || P.level || 1, G.r.ses.travel).filter(e => !inSes.has(e.id) && !G.pain.includes(e.id));
+  sheet(`<h3>${t('swap_title')}</h3><p class="small muted">${esc(exName(s.id))}</p>${opts.length ? `<div class="swl">${opts.map(e => `<button class="swo" data-act="pnto" data-id="${e.id}"><span>${esc(e.n[lang()])}</span>${lvlDots(e.lvl)}<small>${e.eq.length ? e.eq.map(x => t('eq_' + x)).join(' / ') : ''}</small></button>`).join('')}</div>` : `<p class="muted">${t('swap_none')}</p>`}
+    <div class="sheetact"><div class="row"><button class="btn quiet" data-act="pnskip">${t('pn_skip')}</button></div></div>`);
+}
+/* the alternative gets the dose and cue the planner would give it in this session (today only, nothing is stored in the plan) */
+function swapItem(ses, from, to) {
+  let it = null;
+  try {
+    if (!G.r.routine) {
+      const { plan, slot } = G.r, o = S.weekOv[plan.w] || {}, cur = ses.blocks.flatMap(b => b.items).find(i => i.id === from);
+      const st = { ...S, weekOv: { ...S.weekOv, [plan.w]: { ...o, swaps: { ...(o.swaps || {}), [slot.key]: { ...((o.swaps || {})[slot.key] || {}), [cur.orig]: to } } } } };
+      it = buildSession(P, st, plan, slot).blocks.flatMap(b => b.items).find(i => i.id === to);
+    }
+  } catch (e) { }
+  const nw = it ? { dose: it.dose, cue: it.cue } : { dose: parseDose(EXMAP[to].dose), cue: undefined };
+  return { ...ses, blocks: ses.blocks.map(b => ({ ...b, items: b.items.map(i => i.id === from ? { ...i, id: to, dose: nw.dose, cue: nw.cue } : i) })) };
+}
+function painDo(to) {
+  const s = G.steps[G.i]; if (!s || s.kind !== 'work') return;
+  UI.gAsk = null; closeSheet();
+  if (!G.pain.includes(s.id)) G.pain.push(s.id);
+  let ok;
+  if (to) { G.sw.push([s.id, to]); G.r = { ...G.r, ses: swapItem(G.r.ses, s.id, to) }; ok = gotoEx(s.ex); }
+  else { delete G.dn[stepKey(s)]; G.drop.push([s.id, s.ex]); ok = gotoEx(s.ex + 1); }
+  if (G.paused) { if (G.ps) G.pms += Date.now() - G.ps; G.ps = 0; G.paused = false; }
+  if (!ok) return finishGuided();
+  G.lastBeep = null; enter(false); render();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && !$('#guided').hidden) gsSave(); });
+
+function startGuided(r, g) {   // g (v2.7) = continue this interrupted session
   try { const AC = window.AudioContext || window.webkitAudioContext; if (AC) { G.ctx = G.ctx || new AC(); G.ctx.resume && G.ctx.resume(); } } catch (e) { }
   beep(1, 0.01);
-  G.r = r; G.steps = buildSteps(r.ses); G.exTotal = G.steps.reduce((m, s) => Math.max(m, s.ex || 0), 0); G.flash = false; G.i = 0; G.paused = false; G.done = false; G.lastBeep = null; G.t0 = Date.now(); G.pms = 0; G.ps = 0;
+  if (g) { gsLoad(g); gotoEx(g.ex, g.side); G.flash = false; G.lastBeep = null; }
+  else { G.r = r; G.s = UI.sess ? { ...UI.sess } : null; G.dn = {}; G.drop = []; G.pain = []; G.sw = []; G.fin = 0;
+    G.steps = buildSteps(r.ses); G.exTotal = G.steps.reduce((m, s) => Math.max(m, s.ex || 0), 0); G.flash = false; G.i = 0; G.paused = false; G.done = false; G.lastBeep = null; G.t0 = Date.now(); G.pms = 0; G.ps = 0; }
   enter(true); render();
   $('#guided').hidden = false; document.body.classList.add('noscroll');
   wake(); clearInterval(G.iv); G.iv = setInterval(tick, 200); tick();
@@ -875,6 +989,7 @@ function stopGuided() {
 function enter(first) {
   const s = G.steps[G.i];
   G.start = Date.now(); G.end = s.dur ? Date.now() + s.dur * 1000 : 0;
+  gsSave();
   if (!first) G.flash = true;   // v2.2: visible cue at every step change (iPhone has no vibration and the silent switch mutes beeps)
   if (s.kind === 'work') {
     const sideTxt = s.side ? ` ${s.side === 'L' ? t('g_left') : t('g_right')}.` : '';
@@ -883,10 +998,10 @@ function enter(first) {
   } else if (s.kind === 'rest') {
     if (!s.short) { speak(`${t('g_rest')}. ${t('g_next')}: ${exName(s.next.id)}`); beep(660, 0.35); buzz([120, 80, 120]); }
   } else if (s.kind === 'switch') { speak(t('g_switch')); }
-  else if (s.kind === 'ready') speak(`${t('g_get_ready')}. ${exName(G.steps[1].id)}`);
+  else if (s.kind === 'ready') speak(`${t('g_get_ready')}. ${exName(G.steps[G.i + 1].id)}`);
 }
-function advance() {
-  G.i++;
+function advance(how = 'done') {   // v2.7: 'skip' = "Sla over"
+  if (how !== 'keep') markStep(how); G.i++;
   if (G.i >= G.steps.length) return finishGuided();
   enter(false); render();
 }
@@ -913,9 +1028,9 @@ function render() {
     const e = EXMAP[s.id];
     mid = `<div class="kind">${t('blk_' + s.blk)}${s.side ? ' · ' + (s.side === 'L' ? t('g_left') : t('g_right')) : ''}</div>
       ${ANIMV.svg(s.id, 'gfig cue cap', { tight: true, secs: !s.timed })}<div class="num"><span class="big${ANIMV.has(s.id) ? ' sm' : ''}">${s.timed ? left : s.dose.n}</span><span class="unit">${s.timed ? t('sec') : t('reps')}</span></div>
-      <div class="exn">${esc(exName(s.id))}</div>${s.cue ? `<div class="cue icue">${esc(t(s.cue))}</div>` : ''}<div class="cue">${esc(e.cue[lang()][0])}</div>
+      <div class="exn">${esc(exName(s.id))}</div>${s.cue ? `<div class="cue icue">${esc(cueText(s.id, s.cue))}</div>` : ''}<div class="cue">${esc(e.cue[lang()][0])}</div>
       ${nextWork && nextWork.id !== s.id ? `<div class="nxt">${t('g_upnext')}: ${esc(exName(nextWork.id))}</div>` : ''}`;
-    if (!s.timed) act = `<button class="gdone" data-act="gnext">${t('g_done_btn')}</button>`;   // fixed place, full width, above the bottom bar
+    if (!s.timed) act = `<button class="gdone" data-act="gnext" data-v="done">${t('g_done_btn')}</button>`;   // fixed place, full width, above the bottom bar
   } else {
     const label = s.kind === 'ready' ? t('g_get_ready') : s.kind === 'switch' ? t('g_switch') : t('g_rest');
     const nx = s.kind === 'switch' ? G.steps[G.i + 1] : s.next ? { id: s.next.id } : G.steps[G.i + 1];
@@ -930,7 +1045,7 @@ function render() {
   el.innerHTML = `<div class="gtop">${bar}<div class="gt"><button class="gstopt" data-act="gstop">${IC.x}<span>${t('g_stop')}</span></button><span class="gmeta">${rd ? rd + ' · ' : ''}${esc(t('type_' + G.r.ses.type))}</span><span class="gcount" aria-label="${t('g_count', { a: exN, b: tot })}">${exN}/${tot}</span>
       <button class="gicon" data-act="gvoice" aria-label="${t('g_voice')}">${P.voice === false ? IC.mute : IC.sound}</button></div></div>
     <div class="gmid ${s.kind === 'work' ? 'gm-work' : 'gm-rest'}${G.flash ? ' gin' : ''}">${mid}${restAdj}</div>
-    <div class="gfoot${act ? ' two' : ''}">${act}<div class="gbtns"><button data-act="gback" ${prevWork() < 0 ? 'disabled' : ''}>${IC.left}<span>${t('g_back')}</span></button><button class="main" data-act="gpause">${G.paused ? t('g_resume') : t('g_pause')}</button><button data-act="gnext"><span>${t('g_skip')}</span>${IC.right}</button></div></div>`;
+    <div class="gfoot${act ? ' two' : ''}">${act}<div class="gbtns${s.kind === 'work' ? ' four' : ''}"><button data-act="gback" ${prevWork() < 0 ? 'disabled' : ''}>${IC.left}<span>${t('g_back')}</span></button><button class="main" data-act="gpause">${G.paused ? t('g_resume') : t('g_pause')}</button>${s.kind === 'work' ? `<button class="pn" data-act="gpain">${t('g_pain')}</button>` : ''}<button data-act="gnext" data-v="skip"><span>${t('g_skip')}</span>${IC.right}</button></div></div>`;
   if (G.flash) {
     G.flash = false; const f = document.createElement('div'); f.className = 'gflash'; f.setAttribute('aria-hidden', 'true'); el.appendChild(f);
     setTimeout(() => f.remove(), 700);
@@ -946,14 +1061,18 @@ function upNext(id) {
 function prevWork() { let j = G.i - 1; if (G.steps[G.i] && G.steps[G.i].kind !== 'work') { while (j >= 0 && G.steps[j].kind !== 'work') j--; } else { while (j >= 0 && G.steps[j].kind !== 'work') j--; } return j; }
 /* early (v2.3.1): "Stoppen en bewaren als gedaan" – same sheet with the minutes done so far, no end beeps */
 function finishGuided(early) {
-  G.done = true; clearInterval(G.iv); if (!early) { beep(1320, 0.7); buzz([300, 100, 300]); speak(t('g_finished')); }
+  if (early) markStep('skip');   // the running timer counts when at least half is done
+  const part = guidedPart(G.r.ses, G.dn), none = !part.d;
+  G.done = true; clearInterval(G.iv); if (!early && !none) { beep(1320, 0.7); buzz([300, 100, 300]); speak(t('g_finished')); }
   if (G.paused && G.ps) G.pms += Date.now() - G.ps;
-  const min = Math.max(1, Math.round((Date.now() - G.t0 - G.pms) / 60000)), r = G.r;
+  G.paused = false; const min = Math.max(1, Math.round((Date.now() - G.t0 - G.pms) / 60000)), r = G.r;
   stopGuided();
-  if (r.routine === 'MORN') { mornSet(true); if (location.hash !== '#routines') location.hash = '#routines'; else rerender(); toast(t('morn_fin')); return; }   // v2.5.0: no RPE sheet
-  rerender();
+  if (none) { gsClear(); rerender(); toast(t('g_nothing')); return; }   // v2.7: nothing done = nothing to save
+  if (r.routine === 'MORN') { gsClear(); mornSet(true); if (location.hash !== '#routines') location.hash = '#routines'; else rerender(); toast(t('morn_fin')); return; }   // v2.5.0: no RPE sheet
+  gsSave(min); rerender();   // kept until it is saved or thrown away (v2.7)
   // session finished: date, RPE 1–10, actual duration and remark in one sheet (edits an existing log of this slot)
-  openDone({ w: r.routine ? curWeek() : r.plan.w, key: r.routine ? 'R-' + r.routine : r.slot.key, type: r.ses.type, est: r.ses.est, guidedMin: min, routine: r.routine, isNew: !!r.routine, finished: true, early: !!early });
+  openDone({ w: r.routine ? curWeek() : r.plan.w, key: r.routine ? 'R-' + r.routine : r.slot.key, type: r.ses.type, est: r.ses.est, guidedMin: min, routine: r.routine, isNew: !!r.routine, finished: true, early: !!early && !G.fin,
+    ...(part.d < part.n ? { part } : {}), ...(G.pain.length ? { pain: [...G.pain] } : {}), ...(G.sw.length ? { sw: G.sw.map(x => [...x]) } : {}) });
 }
 /* v2.3.1: pause / resume of the guided timer (used by the Pauze button and by the Stop question) */
 function gPause() { if (G.paused) return; G.paused = true; G.ps = Date.now(); const s = G.steps[G.i]; G.left = s.dur ? Math.max(0, G.end - Date.now()) : Date.now() - G.start; try { speechSynthesis.cancel(); } catch (e) { } }
@@ -1135,12 +1254,16 @@ document.addEventListener('click', ev => {
     case 'addrace': { const tgt = !P ? UI.wz.d : (location.hash === '#plan' ? P : UI.settingsD); if (addRace(tgt)) rerender(); break; }
     case 'rmrace': { const tgt = !P ? UI.wz.d : (location.hash === '#plan' ? P : UI.settingsD); if (tgt === P) freezeNow(); tgt.races.splice(+el.dataset.i, 1); if (P && tgt === P) saveAll(); rerender(); break; }
     case 'wznext': if ((WZ_STEPS[UI.wz.step].fields || []).includes('races')) addRace(UI.wz.d); UI.wz.step++; rerender(); scrollTo(0, 0); break;
+    case 'wzrestore':   // v2.7: new phone – the same paste/file restore as in Settings (checkBackup, doRestore)
+      sheet(`<h3>${t('wz_restore')}</h3><p class="small muted">${t('wz_restore_d')}</p><label class="btn big wide filebtn">${t('bk_from_file')}<input type="file" id="restorefile" accept=".json,application/json,text/plain" hidden></label>
+        <textarea id="restore" placeholder="${t('restore_ph')}"></textarea><div class="row"><button class="btn quiet" data-act="restore">${t('restore')}</button></div>`);
+      break;
     case 'wzback': UI.wz.step--; rerender(); scrollTo(0, 0); break;
     case 'wzlevel': UI.wz.testMode = el.dataset.v; rerender(); break;
     case 'wzfinish': {
       const d = UI.wz.d; d.start = DN.iso(DN.monday(DN.parse(d.start)));
       if (UI.wz.testMode === 'now') { d.level = levelFromTest(UI.wz.test) || 1; S.tests = [{ w: 1, d: today(), ...UI.wz.test }]; } else d.level = 1;
-      S.grpFrom = 1; S.prioFrom = 1; S.legFrom = 1; S.libFrom = 1; S.dataV = Math.max(S.dataV || 0, 6);   // v2.4/v2.6: a new plan uses the new rules from week 1
+      S.grpFrom = 1; S.prioFrom = 1; S.legFrom = 1; S.libFrom = 1; S.seaFrom = 1; S.dataV = Math.max(S.dataV || 0, 7);   // v2.4/v2.6: a new plan uses the new rules from week 1
       P = d; UI.wz = null; const pre = preStartSkips(); saveAll(); UI.viewWeek = null; location.hash = '#week'; route();
       if (pre.length) toast(t('prestart', { days: pre.length > 1 ? pre.slice(0, -1).join(', ') + ' ' + t('and') + ' ' + pre[pre.length - 1] : pre[0] }), false, 10000);
       break;
@@ -1154,7 +1277,7 @@ document.addEventListener('click', ev => {
     case 'wk': UI.viewWeek = Math.max(1, UI.viewWeek + +el.dataset.d); rerender(); break;
     /* v2.2 */
     case 'wzhint': { const c = $('#f-accept'); if (c) { c.scrollIntoView({ block: 'center' }); c.focus({ preventScroll: true }); } break; }
-    case 'todaystart': { UI.sess = { w: +el.dataset.w, key: el.dataset.k }; const r = resolveSession(); if (r) startGuided(r); break; }
+    case 'todaystart': { UI.sess = { w: +el.dataset.w, key: el.dataset.k }; const r = resolveSession(); if (r) askStart(r); break; }
     case 'todaydone': case 'slotdone': {
       closeSheet(); UI.sess = { w: +el.dataset.w, key: el.dataset.k }; const r = resolveSession();
       if (r) openDone({ w: r.plan.w, key: r.slot.key, type: r.ses.type, est: r.ses.est, routine: null, isNew: false }); break;
@@ -1236,14 +1359,26 @@ document.addEventListener('click', ev => {
       saveAll(); closeSheet(); rerender(); break;
     }
     case 'engnow': { if (!UI.engArmed) { UI.engArmed = true; rerender(); } else startEngNow(); break; }
-    case 'guided': { const r = resolveSession(); if (r) startGuided(r); break; }
+    case 'guided': { const r = resolveSession(); if (r) askStart(r); break; }
+    /* v2.7: continue / save / throw away an interrupted session; pain during an exercise */
+    case 'gsgo': { const g = gsGet(); closeSheet(); if (g) startGuided(g.r, g); else rerender(); break; }
+    case 'gsnew': { closeSheet(); gsClear(); const r = resolveSession(); if (r) startGuided(r); break; }
+    case 'gssave': { const g = gsGet(); if (!g) { rerender(); break; } gsLoad(g); G.steps = buildSteps(G.r.ses, G.drop); G.i = G.steps.length; finishGuided(true); break; }
+    case 'gsdrop': gsClear(); rerender(); toast(t('gs_dropped')); break;
+    case 'gpain': painSheet(); break;
+    case 'pnok': closeSheet(); break;   // the sheet's close listener resumes the timer
+    case 'pnswap': painSwapList(); break;
+    case 'pnskip': painDo(null); break;
+    case 'pnto': painDo(el.dataset.id); break;
+    case 'unblock': P.blocked = (P.blocked || []).filter(x => x !== el.dataset.id); if (UI.settingsD) UI.settingsD.blocked = [...P.blocked]; saveAll(); sheet(exCard(EXMAP[el.dataset.id])); toast(t('unblock_ok')); break;
     case 'gback': { const j = prevWork(); if (j < 0) break; if (G.paused) { G.paused = false; if (G.ps) G.pms += Date.now() - G.ps; G.ps = 0; } G.i = j; G.lastBeep = null; enter(false); render(); break; }
     case 'gadj': {
       const d = +el.dataset.v * 1000, s = G.steps[G.i]; if (!s || !s.dur) break;
       if (G.paused) G.left = Math.max(1000, G.left + d); else G.end = Math.max(Date.now() + 1000, G.end + d);
       const left = Math.max(0, Math.ceil(((G.paused ? G.left : G.end - Date.now())) / 1000)); const b = $('#guided .big'); if (b) b.textContent = left; break;
     }
-    case 'gnext': if (G.paused) { G.paused = false; if (G.ps) G.pms += Date.now() - G.ps; G.ps = 0; } advance(); break;
+    case 'gnext': markStep(el.dataset.v || 'done');   // before the pause ends: the time left counts
+      if (G.paused) { G.paused = false; if (G.ps) G.pms += Date.now() - G.ps; G.ps = 0; } advance('keep'); break;
     case 'gpause': if (G.paused) gResume(); else gPause(); render(); break;
     /* v2.3.1: Stop asks first (the timer pauses): keep training / stop and save as done / stop without saving */
     case 'gstop': {
@@ -1255,7 +1390,7 @@ document.addEventListener('click', ev => {
     }
     case 'gcont': closeSheet(); break;   // the sheet's close listener resumes the timer
     case 'gstopsave': UI.gAsk = null; closeSheet(); finishGuided(true); break;
-    case 'gstopquit': UI.gAsk = null; closeSheet(); stopGuided(); rerender(); break;
+    case 'gstopquit': UI.gAsk = null; closeSheet(); stopGuided(); gsClear(); rerender(); break;
     case 'gvoice': P.voice = P.voice === false; saveAll(); if (P.voice === false) { try { speechSynthesis.cancel(); } catch (e) { } } render(); break;
     case 'markdone': { const r = resolveSession(); if (r) openDone({ w: r.routine ? curWeek() : r.plan.w, key: r.routine ? 'R-' + r.routine : r.slot.key, type: r.ses.type, est: r.ses.est, routine: r.routine, isNew: !!r.routine }); break; }
     case 'grpopen': { const w = +el.dataset.w; if (isDone(w, 'GROUP')) sheet(doneBlock(w, 'GROUP', 'GROUP')); else openDone({ w, key: 'GROUP', type: 'GROUP', est: 60 }); break; }
@@ -1292,7 +1427,7 @@ document.addEventListener('click', ev => {
       const r = checkBackup(o);
       if (!r.ok) { $('#restore').value = ''; $('#restore').placeholder = t(r.why === 'start' ? 'rs_bad_start' : 'restore_bad'); break; }
       UI.restoreCand = r;
-      if (!P) { doRestore(); break; }
+      if (!P) { closeSheet(); UI.wz = null; doRestore(); document.documentElement.lang = lang(); break; }
       sheet(`<h3>${t('rs_q_title')}</h3><p>${t('rs_q', { d: r.at ? DN.fmtY(DN.parse(r.at)) : '?', n: r.profile.name ? ` (${esc(r.profile.name)})` : '' })}</p>
         <div class="sheetact"><div class="row"><button class="btn primary" data-act="restorego">${t('rs_yes')}</button><button class="btn quiet" data-act="closesheet">${t('rs_no')}</button></div></div>`);
       break;
@@ -1308,7 +1443,7 @@ document.addEventListener('click', ev => {
     case 'restoreupd': if (!UI.updArmed) { UI.updArmed = true; rerender(); } else { UI.updArmed = false; restoreUpdCopy(); } break;
     case 'reset':
       if (!UI.resetArmed) { UI.resetArmed = true; rerender(); setTimeout(() => { if (UI.resetArmed) { UI.resetArmed = false; if (location.hash === '#settings') rerender(); } }, 5000); }
-      else { const keepLang = lang(); try { localStorage.removeItem('dc:profile'); localStorage.removeItem('dc:state'); localStorage.removeItem('dc:updCopy'); } catch (e) { } P = null; S = { weekOv: {}, logs: [], tests: [], suggest: null }; UI.wz = null; UI.resetArmed = false; UI.settingsD = null; location.hash = '#wizard'; route(); UI.wz.d.lang = keepLang; rerender(); }
+      else { const keepLang = lang(); try { localStorage.removeItem('dc:profile'); localStorage.removeItem('dc:state'); localStorage.removeItem('dc:updCopy'); localStorage.removeItem('dc:guided'); } catch (e) { } P = null; S = { weekOv: {}, logs: [], tests: [], suggest: null }; UI.wz = null; UI.resetArmed = false; UI.settingsD = null; location.hash = '#wizard'; route(); UI.wz.d.lang = keepLang; rerender(); }
       break;
     case 'install': if (deferredInstall) { deferredInstall.prompt(); deferredInstall.userChoice.finally(() => { deferredInstall = null; rerender(); }); } break;
     case 'hideinstall': S.hideInstall = true; saveAll(); rerender(); break;
@@ -1408,10 +1543,20 @@ function checkBackup(o) {
   if (st.engFrom !== undefined && !(Number.isInteger(st.engFrom) && st.engFrom >= 1)) { delete st.engFrom; fixed++; }
   // v2.4: first weeks of the new group rules / base-phase order; replacement day + type per week
   if (st.rstUndo !== undefined && !(st.rstUndo && Number.isInteger(st.rstUndo.w) && Number.isInteger(st.rstUndo.legFrom) && Number.isInteger(st.rstUndo.libFrom))) { delete st.rstUndo; fixed++; }
-  ['grpFrom', 'prioFrom', 'legFrom', 'libFrom'].forEach(k => { if (st[k] !== undefined && !(Number.isInteger(st[k]) && st[k] >= 1)) { delete st[k]; fixed++; } });
+  ['grpFrom', 'prioFrom', 'legFrom', 'libFrom', 'seaFrom'].forEach(k => { if (st[k] !== undefined && !(Number.isInteger(st[k]) && st[k] >= 1)) { delete st[k]; fixed++; } });
   Object.values(st.weekOv).forEach(o => { if (!o || typeof o !== 'object' || (o.mk === undefined && o.mkT === undefined)) return;
     if (!(Number.isInteger(o.mk) && o.mk >= -1 && o.mk <= 6 && ['LEG', 'CORE', 'MOB'].includes(o.mkT))) { delete o.mk; delete o.mkT; fixed++; } });
   if (st.blkSwaps !== undefined && !(st.blkSwaps && typeof st.blkSwaps === 'object' && !Array.isArray(st.blkSwaps))) { st.blkSwaps = {}; fixed++; }
+  // v2.7: part (what was done), pain, swapped exercises
+  const ids = a => Array.isArray(a) && a.every(x => typeof x === 'string'), pr = a => Array.isArray(a) && a.every(x => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string');
+  st.logs.forEach(l => {
+    if (l.part !== undefined && !(l.part && Number.isInteger(l.part.d) && Number.isInteger(l.part.n) && l.part.d >= 0 && l.part.n > 0 && l.part.d <= l.part.n && pr(l.part.sk))) { delete l.part; fixed++; }
+    // v2.8: weights (kg per exercise)
+    if (l.kg !== undefined) { const g = {}, o = l.kg && typeof l.kg === 'object' && !Array.isArray(l.kg) ? l.kg : null; if (o) Object.keys(o).forEach(k => { if (kgOk(o[k])) g[k] = o[k]; });
+      if (!o || Object.keys(g).length !== Object.keys(o).length) fixed++; if (Object.keys(g).length) l.kg = g; else delete l.kg; }
+    if (l.pain !== undefined && !ids(l.pain)) { delete l.pain; fixed++; }
+    if (l.sw !== undefined && !(pr(l.sw) && l.sw.every(x => typeof x[1] === 'string'))) { delete l.sw; fixed++; }
+  });
   st.logs.forEach(l => { if (l.ses !== undefined && !(l.ses && Array.isArray(l.ses.blocks))) { delete l.ses; fixed++; } });
   // v2.0.1: frozen weeks: keep the valid ones; a damaged week is dropped and simply follows the settings again
   if (st.weekSnap !== undefined) { const ws = st.weekSnap && typeof st.weekSnap === 'object' && !Array.isArray(st.weekSnap) ? st.weekSnap : {};
@@ -1423,6 +1568,7 @@ function doRestore() {
   if (P) { store.set('prevProfile', P); store.set('prevState', S); store.set('prevAt', today()); }
   const keepKey = P && P.icuKey && !r.profile.icuKey ? { icuKey: P.icuKey, icuId: P.icuId || '' } : {};   // back-up without key: keep the key already on this phone
   P = Object.assign(r.profile, keepKey); S = Object.assign({ weekOv: {}, logs: [], tests: [] }, r.state);
+  gsClear();   // v2.7: an interrupted session belongs to the data that is being replaced
   migrateData(); saveAll(); freezeNow(); UI.restoreCand = null; UI.settingsD = null; UI.viewWeek = null; location.hash = '#week'; route();
   toast(r.fixed ? t(r.fixed === 1 ? 'rs_fixed1' : 'rs_fixed', { n: r.fixed }) : t('rs_done'));
 }

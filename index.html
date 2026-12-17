@@ -381,7 +381,9 @@ nav.tabs a[aria-current]{color:var(--accent)}
 .gmid{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;justify-items:center;text-align:center;gap:6px;min-height:0;overflow:auto}
 .gmid>*{max-width:100%}
 .gmid .kind{font-family:var(--display);font-weight:700;font-size:16px;letter-spacing:.14em;text-transform:uppercase;color:var(--gacc)}
-.gmid svg.gfig{width:min(92vw,520px);max-height:clamp(150px,calc(100vh - 480px),40vh);background:var(--soft);border-radius:16px}
+/* v2.6.1: the figure row may shrink (minmax(0,auto)) and the figure never gets higher than its row, so the number is never printed over it */
+.gm-work{grid-template-rows:auto minmax(0,auto)}
+.gmid svg.gfig{width:min(92vw,520px);min-height:0;max-height:min(100%,clamp(150px,calc(100vh - 480px),40vh));background:var(--soft);border-radius:16px}
 .gmid .num{display:flex;align-items:baseline;justify-content:center;gap:8px}
 .gmid .big{font-family:var(--display);font-weight:800;font-size:min(40vw,200px);line-height:.95;font-variant-numeric:tabular-nums}
 .gmid .big.sm{font-size:min(26vw,112px)}
@@ -408,6 +410,16 @@ nav.tabs a[aria-current]{color:var(--accent)}
 .gdone{width:100%;min-height:72px;border-radius:18px;border:0;background:var(--gacc);color:var(--gon);font-family:var(--display);font-weight:800;font-size:26px}
 .gbtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .gbtns.one{grid-template-columns:1fr}
+/* v2.7: four buttons during an exercise (Vorige, Pauze, Pijn, Sla over) */
+.gbtns.four{grid-template-columns:1fr 1.15fr 1fr 1.15fr;gap:6px}
+.gbtns.four button{padding:0 4px;font-size:15px}
+.gbtns .pn{border-color:#F2A65A;color:#F2A65A}
+@media (max-width:360px){.gbtns.four button svg{display:none}.gbtns.four button{font-size:14px}}
+.pnc .chip{border-radius:16px;text-align:left}
+/* v2.8: weights in the done sheet */
+.kgr{display:grid;grid-template-columns:minmax(0,1fr) 92px auto;gap:8px;align-items:center;margin-top:6px}
+.kgr small{display:block}
+.kgr input{text-align:right}
 .gbtns button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:56px;border-radius:14px;border:2px solid var(--gline);background:transparent;color:var(--gfg);font-family:var(--display);font-weight:700;font-size:16px;white-space:nowrap}
 .gbtns button svg{width:18px;height:18px}
 .gbtns button.main{background:var(--gfg);border-color:var(--gfg);color:var(--gbg)}
@@ -418,6 +430,7 @@ nav.tabs a[aria-current]{color:var(--accent)}
 @media (orientation:landscape) and (max-height:540px){
   #guided{gap:6px}
   .gmid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:24px}
+  .gm-work{grid-template-rows:none}
   .gmid>*{grid-column:2}
   .gmid>svg.gfig{grid-column:1;grid-row:1 / span 8;align-self:center;width:100%;max-height:calc(100vh - 160px)}
   .gm-rest>*{grid-column:1}

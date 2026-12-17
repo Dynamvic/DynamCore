@@ -15,8 +15,60 @@ const typeLabel = ty => t('type_' + ty);
 /* v2.6.0 (coach 16-12-2026): "Te licht voor mijn benen" when a leg session is marked done: the next leg sessions go up one step
    (engine legTooLight), the other sessions stay. Not in a recovery or easy restart week (light is the point there) and not
    together with RPE 8 or more. One step per session; it then replaces the RPE rule for this session. */
+/* v2.7.0 (coach 16-12-2026): an honest log. part = { d, n, sk: [[id, times]] } when not everything was done; pain = exercises with
+   pain above 3 out of 10; sw = [[from, to]] swapped because of pain. noUp: less than half done or pain never makes the plan harder. */
+const noUpOf = c => !!((c.pain && c.pain.length) || (c.part && c.part.d < c.part.n / 2));
+const exNm = id => (EXMAP[id] ? exName(id) : id);
+function partText(o) {
+  const L = [];
+  if (o.part) {
+    const sk = o.part.sk, more = sk.length - 4, nm = sk.slice(0, 4).map(([id, n]) => esc(exNm(id)) + (n > 1 ? ` (${t('dn_times', { n })})` : ''));
+    L.push(t('dn_part', { a: o.part.d, b: o.part.n }) + (sk.length ? ` ${t('dn_notdone')}: ${nm.join(', ')}${more > 0 ? ' ' + t(more === 1 ? 'dn_more1' : 'dn_more', { n: more }) : ''}.` : ''));
+  }
+  if (o.sw) o.sw.forEach(([a, b]) => L.push(t('dn_swapped', { a: esc(exNm(a)), b: esc(exNm(b)) })));
+  return L.join(' ');
+}
+const painNote = ids => ids.map(id => t('dn_pain', { x: exNm(id) })).join('\n');
+/* the same exercise hurt before in the last 4 weeks (first estimate) and is still planned → offer to stop planning it */
+const painAgain = ids => (ids || []).filter(id => !(P.blocked || []).includes(id) && S.logs.some(l => l.pain && l.pain.includes(id) && today() - l.d <= 28));
+/* v2.8.0 (Vic 16-12-2026, D7): log.kg = { exercise: kg } for the weighted exercises of a leg or core session, filled in when saving
+   (last time's value is proposed, may stay empty). The weight on ONE dumbbell or kettlebell; barbell or machine: the total.
+   The app only shows it ("Vorige keer 16 kg"); it never calculates a new weight. */
+const KG_MIN = 0.5, KG_MAX = 300;
+const kgOk = v => Number.isFinite(v) && v >= KG_MIN && v <= KG_MAX;
+const kgTxt = v => String(v).replace('.', ',');
+function lastKg(id, not) {
+  let best = null; (S.logs || []).forEach(l => { if (l !== not && l.kg && kgOk(l.kg[id]) && (!best || l.d >= best.d)) best = l; });
+  return best ? best.kg[id] : null;
+}
+/* cue of a weighted exercise with last time's weight in front; without a stored weight the text stays as it was, and also in a
+   recovery week ("same weight as in week 1": last time was the heavier week 3) */
+function cueText(id, cue) {
+  const n = /^cue_load_/.test(cue) && cue !== 'cue_load_rec' ? lastKg(id) : null; if (n == null) return t(cue);
+  return cue === 'cue_load_up' ? t('kg_up', { n: kgTxt(n) }) : cue === 'cue_load_rir' ? t('kg_rir', { n: kgTxt(n) }) : `${t('kg_last', { n: kgTxt(n) })}. ${t(cue)}`;
+}
+/* the weighted exercises that were (partly) done in this session */
+function kgIds(c, log) {
+  if (!['LEG', 'CORE'].includes(c.type)) return [];
+  const ses = log && log.ses && !c.finished ? log.ses : sessionSnapshot(c); if (!ses || !Array.isArray(ses.blocks)) return [];
+  const n = {}, part = c.finished || !log ? c.part : log.part; ses.blocks.forEach(b => b.items.forEach(([id]) => { n[id] = (n[id] || 0) + (+b.rounds || 1); }));
+  ((part && part.sk) || []).forEach(([id, k]) => { if (n[id]) n[id] -= k; });
+  return Object.keys(n).filter(id => n[id] > 0 && EXMAP[id] && isLoaded(EXMAP[id]));
+}
+function kgFields(c, log) {
+  const L = kgIds(c, log); if (!L.length) return '';
+  return `<div class="fld" id="dn-kg"><span class="lbl">${t('kg_hdr')}</span><small class="muted">${t('kg_hint')}${(P.eq || []).includes('gym') ? ' ' + t('kg_hint_gym') : ''}</small>${L.map(id => {
+    const own = log && log.kg && kgOk(log.kg[id]) ? log.kg[id] : null, prev = lastKg(id, log), v = own != null ? own : log && !c.finished ? null : prev;
+    return `<label class="kgr"><span>${esc(exNm(id))}${prev != null ? `<small class="muted">${t('kg_last', { n: kgTxt(prev) })}</small>` : ''}</span><input inputmode="decimal" autocomplete="off" data-kg="${id}" value="${v != null ? kgTxt(v) : ''}" aria-label="${esc(exNm(id))}, kg"><span>kg</span></label>`; }).join('')}</div>`;
+}
+/* null = a field holds something that is not a weight */
+function kgRead() {
+  const o = {}; let bad = false;
+  document.querySelectorAll('#sheet [data-kg]').forEach(x => { const s = x.value.trim(); if (!s) return; const v = /^\d{1,3}([.,]\d{1,2})?$/.test(s) ? parseFloat(s.replace(',', '.')) : NaN; if (kgOk(v)) o[x.dataset.kg] = v; else bad = true; });
+  return bad ? null : o;
+}
 function canLight(ctx, log) {
-  if (log || ctx.type !== 'LEG') return false;
+  if (log || ctx.type !== 'LEG' || noUpOf(ctx)) return false;
   const pl = weekPlan(P, S, Math.max(1, ctx.w || 1)); return !pl.rec && !pl.light;
 }
 
@@ -29,7 +81,9 @@ function openDone(ctx) {
   const day = log ? log.d : Math.min(planned, td);
   const rpe = log ? log.rpe : null;
   const dur = log && log.dur ? log.dur : (ctx.guidedMin || ctx.est || 30);
-  UI.doneCtx = { ...ctx, rpe };
+  const src = ctx.finished || !log ? ctx : log, note0 = log && log.note || '', pn = ctx.finished && ctx.pain ? painNote(ctx.pain) : '', again = ctx.finished ? painAgain(ctx.pain) : [];
+  const note = [note0, pn].filter(Boolean).join('\n');
+  UI.doneCtx = { ...ctx, rpe, again };
   const hasKey = !!(P.icuKey && String(P.icuKey).trim());
   const linked = log && log.icu ? `<p class="small muted">${t('dn_linked', { d: DN.fmt(log.icu.at) })}${log.icu.mode === 'watch' ? ' ' + t('dn_linked_watch') : ''}</p>` : '';
   sheet(`${ctx.finished ? `<p class="eyebrow ok">${IC.check} ${t(ctx.early ? 'g_stopped' : 'g_finished')}</p>` : ''}<h3>${log ? t('dn_edit') : t('dn_title')} · ${esc(typeLabel(ctx.type))}</h3>
@@ -39,8 +93,11 @@ function openDone(ctx) {
       <div class="fld"><span class="lbl">${t('dn_rpe')}</span><small class="muted">${t('rpe_hint', { r: RPE_TARGET[ctx.type] || '' })}</small>
         <div class="rpe">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => `<button class="rpeb" data-act="dnrpe" data-v="${i}" aria-pressed="${rpe === i}"><b>${i}</b><small>${t('rpe_labels')[i]}</small></button>`).join('')}</div></div>
       ${canLight(ctx, log) ? `<div class="fld" id="dn-lightf"${rpe >= 8 ? ' hidden' : ''}><div class="chips"><button class="chip" data-act="dnlight" aria-pressed="false">${t('dn_light')}</button></div><small class="muted">${t('dn_light_d')}</small></div>` : ''}
+      ${partText(src) ? `<div class="fld" id="dn-part"><span class="lbl">${t('dn_what')}</span><p>${partText(src)}</p></div>` : ''}
+      ${kgFields({ ...ctx }, log)}
+      ${again.map(id => `<div class="card warnc"><p class="small">${t('pn_again', { x: esc(exNm(id)) })}</p><label class="check"><input type="checkbox" data-again="${id}"><span>${t('pn_never', { x: esc(exNm(id)) })}</span></label></div>`).join('')}
       <label class="fld"><span class="lbl">${t('dn_dur')}</span><input id="dn-dur" inputmode="numeric" value="${dur}"><small class="warn" id="dn-durhint"${durOff(dur, ctx.est) ? '' : ' hidden'}>${t('dn_dur_check', { n: ctx.est || '' })}</small></label>
-      <label class="fld"><span class="lbl">${t('dn_note')}</span><textarea id="dn-note" class="note" placeholder="${t('dn_note_ph')}">${esc(log && log.note || '')}</textarea></label>
+      <label class="fld"><span class="lbl">${t('dn_note')}</span><textarea id="dn-note" class="note" placeholder="${t('dn_note_ph')}">${esc(note)}</textarea></label>
       ${linked}
       <div class="sheetact">${ctx.finished ? `<div id="dn-unsaved" class="dnwarn" hidden><p class="msg bad">${t('dn_unsaved')}</p><button class="btn quiet" data-act="dndiscard">${t('dn_discard')}</button></div>` : ''}<p class="msg" id="dn-msg" aria-live="polite"></p><div class="row"><button class="btn big" data-act="dnsave" data-send="${hasKey && P.icuAuto ? 1 : 0}">${hasKey && P.icuAuto ? t('dn_save_send') : t('dn_save')}</button>
         ${hasKey && !P.icuAuto ? `<button class="btn ghost" data-act="dnsave" data-send="1">${t('dn_save_send')}</button>` : ''}</div></div>
@@ -59,9 +116,14 @@ function durOff(dur, est) { const d = parseInt(dur, 10); return !!(est && d > 0 
 document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'dn-dur') { const h = $('#dn-durhint'); if (h) h.hidden = !durOff(ev.target.value, UI.doneCtx && UI.doneCtx.est); } });
 document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'dn-date') { const o = $('#dn-dtxt'); if (o && ev.target.value) o.textContent = DN.fmtY(DN.parse(ev.target.value)); } });
 const undoAdj = log => { P.adj = P.adj || {}; P.adj[log.type] = log.prevAdj || 0; if (log.prevPlus !== undefined) P.legPlus = log.prevPlus; };
+function setPart(log, c) {
+  ['part', 'pain', 'sw', 'noUp'].forEach(k => { delete log[k]; });
+  ['part', 'pain', 'sw'].forEach(k => { if (c[k]) log[k] = c[k]; }); if (noUpOf(c)) log.noUp = true;
+}
 async function saveDone(send) {
   const c = UI.doneCtx, m = $('#dn-msg');
   if (!c.rpe) { m.className = 'msg bad'; m.textContent = t('dn_need_rpe'); return; }
+  const kg = kgRead(); if (!kg) { m.className = 'msg bad'; m.textContent = t('kg_bad'); return; }   // v2.8
   const d = $('#dn-date').value ? DN.parse($('#dn-date').value) : today();
   const dur = Math.max(1, Math.min(300, parseInt($('#dn-dur').value, 10) || c.est || 30));
   const note = $('#dn-note').value.trim();
@@ -71,6 +133,7 @@ async function saveDone(send) {
     log = { w: String(c.key).startsWith('R-') ? planWeekOf(P, d) : c.w, key: c.key, type: c.type, d, rpe: c.rpe, est: c.est, dur, note, prevAdj: (P.adj || {})[c.type] || 0 };
     const snap = sessionSnapshot(c); if (snap) log.ses = snap;   // v2.1: keep what was actually done
     if (c.type === 'LEG') log.prevPlus = legPlus(P);   // v2.6
+    setPart(log, c);   // v2.7
     if (weekPlan(P, S, Math.max(1, log.w)).light) log.light = true;   // v2.6: an easy restart week does not count as "too light"
     S.logs.push(log);
     if (c.tooLight && c.rpe < 8) {
@@ -82,7 +145,7 @@ async function saveDone(send) {
     }
   } else {
     const rpeChanged = log.rpe !== c.rpe;
-    Object.assign(log, { d, rpe: c.rpe, dur, note });
+    Object.assign(log, { d, rpe: c.rpe, dur, note }); if (c.finished) setPart(log, c);
     if (String(log.key).startsWith('R-')) log.w = planWeekOf(P, d);   // v2.0.1: a routine belongs to the plan week of its date
     // recompute the RPE adjustment only when this is the latest session of its type
     const sameType = S.logs.filter(l => l.type === log.type);
@@ -93,6 +156,10 @@ async function saveDone(send) {
       if (r) { log.adjChanged = true; msg = t(r === 'harder' ? 'adj_harder' : 'adj_easier', { t: t('typeS_' + log.type).toLowerCase() }); }
     }
   }
+  if (document.querySelector('#sheet [data-kg]')) { if (Object.keys(kg).length) log.kg = kg; else delete log.kg; }   // v2.8
+  const nv = [...document.querySelectorAll('#sheet [data-again]')].filter(x => x.checked).map(x => x.dataset.again);   // v2.7: pain twice → no longer planned
+  if (nv.length) { P.blocked = [...new Set([...(P.blocked || []), ...nv])]; if (UI.settingsD) UI.settingsD.blocked = [...P.blocked]; if (P.icuKey) S.icuResend = true; }
+  if (c.finished) gsClear();
   saveAll();
   UI.doneCtx.isNew = false; UI.doneCtx.w = log.w; UI.doneCtx.key = log.key; UI.doneCtx.finished = false;   // v2.3.1: saved, the sheet may close
   // v2.0: close the sheet after saving; the result (and the Intervals.icu result) is shown at the bottom of the screen
@@ -133,7 +200,7 @@ function doneDescription(log, base) {
   return (log.note ? log.note + '\n\n' : '') + head;
 }
 async function icuDone(log) {
-  const day = DN.iso(log.d), load = sessionLoad(P, log.type, log.est || log.dur);
+  const day = DN.iso(log.d), full = sessionLoad(P, log.type, log.est || log.dur), load = log.part ? Math.round(full * log.part.d / log.part.n) : full;   // v2.7 (coach 16-12-2026): planned load × share done
   if (log.icu && log.icu.id) {
     const body = { icu_rpe: log.rpe, description: doneDescription(log, log.icu.mode === 'watch' ? (log.icu.base || '') : undefined) };
     if (log.icu.mode === 'manual') Object.assign(body, { start_date_local: `${day}T${(P.icsTime || '19:00')}:00`, moving_time: log.dur * 60, elapsed_time: log.dur * 60, icu_training_load: load });
@@ -180,6 +247,7 @@ function doneBlock(w, key, type) {
   const hasKey = !!(P.icuKey && String(P.icuKey).trim());
   return `<section class="card donebox"><div class="row between"><b>${IC.check} ${t('status_done')} · ${DN.fmt(log.d)}</b><span class="pill">RPE ${log.rpe ?? '–'}</span></div>
     <p class="small muted">${t('dn_dur_s')}: ${log.dur || log.est || '–'} ${t('min')}${log.icu ? ' · ' + t('dn_linked', { d: DN.fmt(log.icu.at) }) : ''}</p>
+    ${partText(log) ? `<p class="small">${partText(log)}</p>` : ''}${log.kg ? `<p class="small">${t('kg_done')}: ${Object.keys(log.kg).map(id => `${esc(exNm(id))} ${kgTxt(log.kg[id])} kg`).join(' · ')}</p>` : ''}
     ${log.note ? `<p class="note-view">${esc(log.note)}</p>` : ''}
     <div class="row"><button class="btn quiet" data-act="dnedit" data-w="${w}" data-k="${esc(key)}" data-t="${type}">${t('dn_edit_btn')}</button>
       ${hasKey ? `<button class="btn ghost" data-act="dnsend" data-w="${w}" data-k="${esc(key)}">${log.icu ? t('dn_resend') : t('dn_send')}</button>` : ''}
@@ -193,7 +261,7 @@ document.addEventListener('click', async ev => {
   if (a === 'dnrpe') { UI.doneCtx.rpe = +el.dataset.v; document.querySelectorAll('.dn .rpeb').forEach(b => b.setAttribute('aria-pressed', String(b === el))); const lf = $('#dn-lightf'); if (lf) lf.hidden = UI.doneCtx.rpe >= 8; }
   if (a === 'dnlight') { UI.doneCtx.tooLight = !UI.doneCtx.tooLight; el.setAttribute('aria-pressed', String(UI.doneCtx.tooLight)); }
   if (a === 'dnsave') saveDone(el.dataset.send === '1');
-  if (a === 'dndiscard') { if (UI.doneCtx) UI.doneCtx.finished = false; closeSheet(); }   // v2.3.1: the athlete chose not to save
+  if (a === 'dndiscard') { if (UI.doneCtx) UI.doneCtx.finished = false; gsClear(); closeSheet(); rerenderBehindSheet(); }   // v2.3.1: the athlete chose not to save
   if (a === 'dnedit') { const w = +el.dataset.w, k = el.dataset.k, log = findLog(w, k); openDone({ w, key: k, type: el.dataset.t, est: log ? log.est : 30 }); }
   if (a === 'dnsend') {
     const log = findLog(+el.dataset.w, el.dataset.k), m = el.closest('#sheet') ? $('#sheet #dnb-msg') : $('#view #dnb-msg'); if (!log) return;
