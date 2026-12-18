@@ -1,7 +1,7 @@
 'use strict';
 /* DynamCore – user interface. Data: exercises.js, engine.js, i18n.js. Everything is stored on this phone only. */
 
-const VERSION = '2.8.0';
+const VERSION = '3.0.0';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -669,11 +669,13 @@ function libList() {
     && (!q || `${e.id} ${e.n.nl} ${e.n.en} ${e.why[lang()]}`.toLowerCase().includes(q)));
   return list.length ? list.map(libRow).join('') : `<p class="muted">${t('lib_empty')}</p>`;
 }
+/* v2.11: solid figure in the library and the exercise sheet for the few exercises whose drawing in anim.js shows the movement wrong (list in fig3d.js) */
+const libFig = (id, cls, o) => (typeof FIG3 !== 'undefined' && FIG3.lib(id, cls, o)) || ANIMV.svg(id, cls, o);
 /* v2.3.2: the library is a compact list (still thumbnail, name, level, category · equipment; "Niet bij" only when it matches
    the athlete's own complaints). Tapping a row opens the same exercise sheet as in a session (moving figure, cues, fault, …). */
 function libRow(e) {
   const L = lang(), warn = e.avoid.filter(a => (P.complaints || []).includes(a));
-  return `<button class="lrow" data-act="exinfo" data-id="${e.id}">${ANIMV.has(e.id) ? `<span class="lth">${ANIMV.svg(e.id, 'still', { tight: true })}</span>` : '<span class="lth"></span>'}
+  return `<button class="lrow" data-act="exinfo" data-id="${e.id}">${ANIMV.has(e.id) ? `<span class="lth">${libFig(e.id, 'still', { tight: true })}</span>` : '<span class="lth"></span>'}
     <span class="lrt"><span><b>${esc(e.n[L])}</b>${lvlDots(e.lvl)}</span><small>${t('cat_' + CAT_OF(e.pat))} · ${e.eq.length ? e.eq.map(x => t('eq_' + x)).join(' / ') : t('lib_noeq')}</small>${warn.length ? `<small class="warn">${t('not_with')}: ${warn.map(a => t('cmp_' + a)).join(', ')}</small>` : ''}</span>
     <span class="lch" aria-hidden="true">${IC.right}</span></button>`;
 }
@@ -682,8 +684,8 @@ function libRow(e) {
 function exCard(e, inLib) {
   const L = lang();
   const warn = e.avoid.filter(a => (P.complaints || []).includes(a));
-  const fig = inLib && ANIMV.has(e.id) ? `<button type="button" class="animbtn" data-act="animplay" aria-label="${t('anim_play')} · ${esc(e.n[L])}" aria-pressed="false">${ANIMV.svg(e.id, 'still')}<span class="playic">${IC.play}</span></button>` : ANIMV.svg(e.id, 'cue');   // v2.3: exercise sheet = option C
-  return `<div class="exc">${fig}${ANIMV.isFront(e.id) ? `<small class="muted">${t('front_view')}</small>` : ''}<div class="h"><b>${esc(e.n[L])}</b>${lvlDots(e.lvl)}</div>
+  const fig = inLib && ANIMV.has(e.id) ? `<button type="button" class="animbtn" data-act="animplay" aria-label="${t('anim_play')} · ${esc(e.n[L])}" aria-pressed="false">${ANIMV.svg(e.id, 'still')}<span class="playic">${IC.play}</span></button>` : libFig(e.id, 'cue');   // v2.3: exercise sheet = option C
+  return `<div class="exc">${fig}${ANIMV.isFront(e.id) && !fig.startsWith('<canvas') ? `<small class="muted">${t('front_view')}</small>` : ''}<div class="h"><b>${esc(e.n[L])}</b>${lvlDots(e.lvl)}</div>
     <p class="why">${esc(e.why[L])}</p><ul>${e.cue[L].map(c => `<li>${esc(c)}</li>`).join('')}</ul>
     <dl class="kv sm"><dt>${t('fault')}</dt><dd>${esc(e.fault[L])}</dd><dt>${t('equipment')}</dt><dd>${e.eq.length ? e.eq.map(x => t('eq_' + x)).join(' / ') : '–'}</dd>${e.avoid.length ? `<dt>${t('not_with')}</dt><dd class="${warn.length ? 'warn' : ''}">${e.avoid.map(a => t('cmp_' + a)).join(', ')}</dd>` : ''}</dl>${(P && P.blocked || []).includes(e.id) ? `<p class="small">${t('unblock_d')}</p><button class="btn quiet" data-act="unblock" data-id="${e.id}">${t('unblock')}</button>` : ''}</div>`;
 }
@@ -1015,6 +1017,8 @@ function tick() {
     const b = $('#guided .big'); if (b && b.textContent !== String(left)) b.textContent = left;
   }
 }
+/* v2.9: guided mode shows the solid figure (fig3d.js) for the exercises it has; otherwise, or when the phone cannot draw it, the figure of anim.js */
+const gFig = (id, cls, o) => (typeof FIG3 !== 'undefined' && FIG3.fig(id, cls, o)) || ANIMV.svg(id, cls, o);
 function render() {
   const s = G.steps[G.i]; if (!s) return;
   const el = $('#guided');
@@ -1027,7 +1031,7 @@ function render() {
   if (s.kind === 'work') {
     const e = EXMAP[s.id];
     mid = `<div class="kind">${t('blk_' + s.blk)}${s.side ? ' · ' + (s.side === 'L' ? t('g_left') : t('g_right')) : ''}</div>
-      ${ANIMV.svg(s.id, 'gfig cue cap', { tight: true, secs: !s.timed })}<div class="num"><span class="big${ANIMV.has(s.id) ? ' sm' : ''}">${s.timed ? left : s.dose.n}</span><span class="unit">${s.timed ? t('sec') : t('reps')}</span></div>
+      ${gFig(s.id, 'gfig cue cap', { tight: true, secs: !s.timed, side: s.side })}<div class="num"><span class="big${ANIMV.has(s.id) ? ' sm' : ''}">${s.timed ? left : s.dose.n}</span><span class="unit">${s.timed ? t('sec') : t('reps')}</span></div>
       <div class="exn">${esc(exName(s.id))}</div>${s.cue ? `<div class="cue icue">${esc(cueText(s.id, s.cue))}</div>` : ''}<div class="cue">${esc(e.cue[lang()][0])}</div>
       ${nextWork && nextWork.id !== s.id ? `<div class="nxt">${t('g_upnext')}: ${esc(exName(nextWork.id))}</div>` : ''}`;
     if (!s.timed) act = `<button class="gdone" data-act="gnext" data-v="done">${t('g_done_btn')}</button>`;   // fixed place, full width, above the bottom bar
@@ -1046,17 +1050,33 @@ function render() {
       <button class="gicon" data-act="gvoice" aria-label="${t('g_voice')}">${P.voice === false ? IC.mute : IC.sound}</button></div></div>
     <div class="gmid ${s.kind === 'work' ? 'gm-work' : 'gm-rest'}${G.flash ? ' gin' : ''}">${mid}${restAdj}</div>
     <div class="gfoot${act ? ' two' : ''}">${act}<div class="gbtns${s.kind === 'work' ? ' four' : ''}"><button data-act="gback" ${prevWork() < 0 ? 'disabled' : ''}>${IC.left}<span>${t('g_back')}</span></button><button class="main" data-act="gpause">${G.paused ? t('g_resume') : t('g_pause')}</button>${s.kind === 'work' ? `<button class="pn" data-act="gpain">${t('g_pain')}</button>` : ''}<button data-act="gnext" data-v="skip"><span>${t('g_skip')}</span>${IC.right}</button></div></div>`;
+  fitFig(el);
   if (G.flash) {
     G.flash = false; const f = document.createElement('div'); f.className = 'gflash'; f.setAttribute('aria-hidden', 'true'); el.appendChild(f);
     setTimeout(() => f.remove(), 700);
   }
 }
+/* v3.0.0 (Vic's phone test 18-12-2026): the figure gets exactly the height that the texts leave over. Safari on the iPhone does not shrink the figure
+   with its grid row (Chrome does), so on a full screen the figure covered the top of the number. Now the row is as high as the figure (class fit).
+   Landscape keeps its own layout (figure beside the text). */
+const LAND = typeof matchMedia === 'function' ? matchMedia('(orientation:landscape) and (max-height:540px)') : { matches: false };
+function fitFig(el) {
+  const g = el && el.querySelector('.gm-work'), c = g && g.querySelector('.gfig'); if (!c) return;
+  c.style.maxHeight = ''; g.classList.remove('fit'); if (LAND.matches) return;
+  const cs = getComputedStyle(g), gap = parseFloat(cs.rowGap) || 0, h0 = c.getBoundingClientRect().height; let used = 0, n = 0;
+  for (const k of g.children) if (k !== c) { used += k.getBoundingClientRect().height; n++; }
+  const room = Math.floor(g.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) - used - gap * n);
+  if (room < h0) c.style.maxHeight = Math.max(0, room) + 'px';   // only a very small screen (320 × 568) has almost no room left, as in v2.8.0
+  g.classList.add('fit');
+}
+addEventListener('resize', () => fitFig(document.getElementById('guided')));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitFig(document.getElementById('guided')));   // the number and the name get their real size once the fonts are loaded
 /* v2.2: "Hierna" block during rest/ready/switch: still picture of the start position, name, equipment (what this athlete has) and first cue */
 function upNext(id) {
   const e = EXMAP[id]; if (!e) return '';
-  const mine = e.eq.filter(x => (P.eq || []).includes(x)), eq = mine.length ? mine : e.eq;
-  return `<div class="upn"><span class="upl">${t('g_upnext')}</span><div class="upc">${ANIMV.svg(id, 'still thumb', { tight: true, pose: 0 })}
-    <div class="upt"><div class="exn">${esc(exName(id))}</div>${eqIcons(eq, true)}<div class="cue">${esc(e.cue[lang()][0])}</div></div></div></div>`;
+  const mine = e.eq.filter(x => (P.eq || []).includes(x)), eq = mine.length ? mine : e.eq, nm = exName(id);
+  return `<div class="upn"><span class="upl">${t('g_upnext')}</span><div class="upc">${gFig(id, 'still thumb', { tight: true, pose: 0 })}
+    <div class="upt"><div class="exn${/[^\s-]{15}/.test(nm) ? ' lw' : ''}">${esc(nm)}</div>${eqIcons(eq, true)}<div class="cue">${esc(e.cue[lang()][0])}</div></div></div></div>`;
 }
 function prevWork() { let j = G.i - 1; if (G.steps[G.i] && G.steps[G.i].kind !== 'work') { while (j >= 0 && G.steps[j].kind !== 'work') j--; } else { while (j >= 0 && G.steps[j].kind !== 'work') j--; } return j; }
 /* early (v2.3.1): "Stoppen en bewaren als gedaan" – same sheet with the minutes done so far, no end beeps */
